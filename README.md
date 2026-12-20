@@ -14,6 +14,7 @@ webradios, podcasts, enceinte Bluetooth, réveil avec aurore et crépuscule sur 
 | 2b | Mode enceinte Bluetooth | à faire |
 | 3 | Réveil, aurore et crépuscule | **fait (v0.3.0)** |
 | 4 | Podcasts (flux RSS) | **fait (v0.2.0)** |
+| 4b | Profils et collection familiale | **fait (v0.4.0)** |
 | 5 | Écran OLED | à faire |
 
 ## Matériel et câblage
@@ -75,6 +76,22 @@ Si le WiFi enregistré est injoignable pendant 20 s, le point d'accès se rouvre
 
 Pendant un réveil (aurore, sonnerie ou snooze) : **KEY2 arrête**, les autres touches font **snooze**.
 
+## Profils et collection familiale
+
+Chaque profil a ses propres radios, podcasts et réveils. On choisit le profil en haut de l'interface ;
+tous les réveils de tous les profils restent actifs, et le profil choisi sert aux touches de la carte.
+Les profils se renomment, s'ajoutent (6 maximum) et se suppriment dans l'onglet Réglages.
+
+Collection par défaut (`src/defaults.cpp`) :
+
+| Profil | Radios | Podcasts |
+|---|---|---|
+| Eric | FIP Électro, FIP Reggae, FIP Groove, Ganorium (trance), Radio Nova, franceinfo, France Culture, ici Isère | La Science CQFD, La Terre au carré, Sciences chrono, Le Cours de l'histoire, Very Good Trip |
+| Compagne | Radio Nova, ici Chanson française, Chante France, FIP, FIP Pop, France Inter, ici Isère | Grand bien vous fasse !, Le Cours de l'histoire, Very Good Trip |
+| Fils | FIP, France Inter | Bestioles, Les aventures du professeur Caillou, Les Odyssées, Les P'tits Bateaux, Salut l'info ! |
+
+Chaque profil a un réveil d'exemple, désactivé, prêt à régler.
+
 ## Réveil, aurore et crépuscule
 
 - Onglet **Réveil** : jusqu'à 8 réveils, chacun avec ses jours (aucun jour coché = une seule fois), son son
@@ -110,15 +127,15 @@ Pendant un réveil (aurore, sonnerie ou snooze) : **KEY2 arrête**, les autres t
 | Méthode | URL | Rôle |
 |---|---|---|
 | GET | `/api/status` | heure, WiFi, RTC, lampe, mémoire |
-| GET / POST | `/api/config` | lit / modifie la configuration (JSON partiel accepté) |
+| GET / POST | `/api/config` | lit / modifie la configuration (JSON partiel ; `profile` = n° du profil visé par `stations`, `podcasts`, `alarms`, `name` ; `activeProfile`, `addProfile`, `deleteProfile`) |
 | GET | `/api/wifi/scan` | réseaux visibles (rappeler tant que `scanning` est vrai) |
 | POST | `/api/wifi` | `{"ssid": "...", "pass": "..."}` puis redémarrage |
 | POST | `/api/wifi/forget` | efface le WiFi |
 | POST | `/api/light` | `{"on": true, "color": "#ff9329", "level": 160}` |
-| POST | `/api/player` | `{"action": "station", "index": 0}`, ou `toggle`, `stop`, `pause`, `next`, `prev`, `volume` / `seek` avec `value`, `url` avec `url` et `title` |
-| GET | `/api/podcast?i=0` | épisodes du podcast n° 0 (`state` = `loading` : redemander ; `&refresh=1` pour relire le flux) |
-| POST | `/api/podcast/play` | `{"i": 0, "ep": 3}` |
-| POST | `/api/alarm` | `{"action": "stop"}`, `snooze`, `test` (`sec`, `index`), `sunset` (`minutes`), `cancelSunset` |
+| POST | `/api/player` | `{"action": "station", "profile": 0, "index": 0}`, ou `toggle`, `stop`, `pause`, `next`, `prev`, `volume` / `seek` avec `value`, `url` avec `url` et `title` |
+| GET | `/api/podcast?p=0&i=0` | épisodes du podcast n° 0 du profil 0 (`state` = `loading` : redemander ; `&refresh=1` pour relire le flux) |
+| POST | `/api/podcast/play` | `{"p": 0, "i": 0, "ep": 3}` |
+| POST | `/api/alarm` | `{"action": "stop"}`, `snooze`, `test` (`sec`, `profile`, `index`), `sunset` (`minutes`), `cancelSunset` |
 | POST | `/api/time` | `{"epoch": 1766247970}` (UTC) |
 | POST | `/api/reboot` | redémarre |
 
@@ -130,7 +147,8 @@ La configuration est stockée dans `/config.json` sur LittleFS.
 include/pins.h     brochage
 include/version.h  version du firmware
 src/main.cpp       démarrage, boucle, actions des touches
-src/config.*       configuration JSON (LittleFS)
+src/config.*       configuration JSON (LittleFS), profils
+src/defaults.cpp   collection par défaut (un profil par personne)
 src/net.*          WiFi, point d'accès, portail captif, mDNS
 src/clock.*        NTP + DS3231
 src/light.*        bandeau WS2812B

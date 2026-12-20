@@ -67,6 +67,7 @@ static void handleStatus(AsyncWebServerRequest *req) {
   pl["running"] = ps.running;
   pl["paused"] = ps.paused;
   pl["station"] = ps.station;
+  pl["profile"] = ps.profile;
   pl["title"] = ps.title;
   pl["streamTitle"] = ps.streamTitle;
   pl["error"] = ps.error;
@@ -167,7 +168,7 @@ void begin() {
   //           | "volume" (value 0-100) | "seek" (value en secondes, +/-) | "url" (url, title)
   postJson("/api/player", [](AsyncWebServerRequest *req, JsonVariant &json) {
     String action = json["action"] | "";
-    if (action == "station") Player::playStation(json["index"] | 0);
+    if (action == "station") Player::playStation(json["profile"] | -1, json["index"] | 0);
     else if (action == "stop") Player::stop();
     else if (action == "pause") Player::togglePause();
     else if (action == "toggle") Player::togglePlay();
@@ -184,18 +185,20 @@ void begin() {
     req->send(200, "application/json", "{\"ok\":true}");
   });
 
-  // Épisodes d'un podcast : /api/podcast?i=0[&refresh=1] ; répondre "loading" puis redemander.
+  // Épisodes d'un podcast : /api/podcast?p=0&i=0[&refresh=1] ; répondre "loading" puis redemander.
   server.on(AsyncURIMatcher::exact("/api/podcast"), HTTP_GET, [](AsyncWebServerRequest *req) {
+    int p = req->hasParam("p") ? req->getParam("p")->value().toInt() : -1;
     int i = req->hasParam("i") ? req->getParam("i")->value().toInt() : -1;
-    Podcasts::request(i, req->hasParam("refresh"));
+    String url = Podcasts::urlOf(p, i);
+    Podcasts::request(url, req->hasParam("refresh"));
     JsonDocument doc;
-    Podcasts::toJson(i, doc);
+    Podcasts::toJson(url, doc);
     sendJson(req, doc);
   });
 
   postJson("/api/podcast/play", [](AsyncWebServerRequest *req, JsonVariant &json) {
     Podcasts::Episode ep;
-    if (!Podcasts::episode(json["i"] | -1, json["ep"] | -1, ep)) {
+    if (!Podcasts::episode(Podcasts::urlOf(json["p"] | -1, json["i"] | -1), json["ep"] | -1, ep)) {
       req->send(404, "application/json", "{\"error\":\"épisode introuvable, recharge la liste\"}");
       return;
     }
@@ -208,7 +211,7 @@ void begin() {
     String action = json["action"] | "";
     if (action == "stop") Alarm::stop();
     else if (action == "snooze") Alarm::snooze();
-    else if (action == "test") Alarm::test(constrain(json["sec"] | 60, 0, 3600), json["index"] | 0);
+    else if (action == "test") Alarm::test(constrain(json["sec"] | 60, 0, 3600), json["profile"] | -1, json["index"] | 0);
     else if (action == "sunset") Alarm::startSunset(constrain(json["minutes"] | 0, 0, 120));
     else if (action == "cancelSunset") Alarm::cancelSunset();
     else {

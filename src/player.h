@@ -13,7 +13,8 @@ struct Status {
   bool active = false;      // une lecture est demandée (même en cours de connexion)
   bool running = false;     // le son sort
   bool paused = false;
-  int station = -1;         // index dans config.stations (radio)
+  int profile = -1;         // profil de la station en cours
+  int station = -1;         // index dans les stations de ce profil (radio)
   String title;             // nom de la station ou titre de l'épisode
   String streamTitle;       // titre diffusé par la radio (ICY)
   String error;
@@ -28,7 +29,8 @@ struct Status {
 void begin();
 void loop();  // tâche principale : ampli, sauvegarde du volume
 
-void playStation(int index);
+void playStation(int index);               // profil actif
+void playStation(int profile, int index);
 void playUrl(const String &url, const String &title, Source src = Source::Podcast);
 void stop();
 void togglePause();

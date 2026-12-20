@@ -199,7 +199,6 @@ enum class State : uint8_t { Idle, Loading, Ok, Error };
 
 static std::mutex mtx;
 static State state = State::Idle;
-static int cachedIndex = -1;
 static String cachedUrl;
 static uint32_t fetchedAt = 0;
 static String error;
@@ -208,7 +207,6 @@ static TaskHandle_t task = nullptr;
 static const uint32_t CACHE_MS = 30 * 60 * 1000;
 
 struct Job {
-  int index;
   String url;
 };
 
@@ -258,7 +256,6 @@ static void fetchTask(void *arg) {
     std::lock_guard<std::mutex> l(mtx);
     delete result;
     result = p;
-    cachedIndex = job->index;
     cachedUrl = job->url;
     fetchedAt = millis();
     error = err;
@@ -270,28 +267,28 @@ static void fetchTask(void *arg) {
   vTaskDelete(nullptr);
 }
 
-void request(int index, bool force) {
-  String url;
-  {
-    std::lock_guard<std::recursive_mutex> l(configMutex);
-    if (index < 0 || index >= (int)config.podcasts.size()) return;
-    url = config.podcasts[index].url;
-  }
+String urlOf(int profile, int index) {
+  std::lock_guard<std::recursive_mutex> l(configMutex);
+  if (profile < 0 || profile >= (int)config.profiles.size()) return "";
+  const Profile &p = config.profiles[profile];
+  if (index < 0 || index >= (int)p.podcasts.size()) return "";
+  return p.podcasts[index].url;
+}
+
+void request(const String &url, bool force) {
+  if (url.isEmpty()) return;
   std::lock_guard<std::mutex> l(mtx);
   if (task) return;  // un seul téléchargement à la fois
-  bool fresh = cachedIndex == index && cachedUrl == url && state == State::Ok && millis() - fetchedAt < CACHE_MS;
+  bool fresh = cachedUrl == url && state == State::Ok && millis() - fetchedAt < CACHE_MS;
   if (fresh && !force) return;
+  cachedUrl = url;
   if (WiFi.status() != WL_CONNECTED) {
     state = State::Error;
     error = "Pas de connexion WiFi";
-    cachedIndex = index;
-    cachedUrl = url;
     return;
   }
   state = State::Loading;
-  cachedIndex = index;
-  cachedUrl = url;
-  Job *job = new Job{index, url};
+  Job *job = new Job{url};
   if (xTaskCreatePinnedToCore(fetchTask, "rss", 12288, job, 1, &task, 0) != pdPASS) {
     delete job;
     task = nullptr;
@@ -300,10 +297,10 @@ void request(int index, bool force) {
   }
 }
 
-void toJson(int index, JsonDocument &doc) {
+void toJson(const String &url, JsonDocument &doc) {
   std::lock_guard<std::mutex> l(mtx);
   const char *names[] = {"idle", "loading", "ok", "error"};
-  if (cachedIndex != index) {
+  if (url.isEmpty() || cachedUrl != url) {
     doc["state"] = "idle";
     return;
   }
@@ -320,9 +317,9 @@ void toJson(int index, JsonDocument &doc) {
   }
 }
 
-bool episode(int index, int ep, Episode &out) {
+bool episode(const String &url, int ep, Episode &out) {
   std::lock_guard<std::mutex> l(mtx);
-  if (cachedIndex != index || !result || ep < 0 || ep >= result->count) return false;
+  if (url.isEmpty() || cachedUrl != url || !result || state != State::Ok || ep < 0 || ep >= result->count) return false;
   out = result->episodes[ep];
   return true;
 }

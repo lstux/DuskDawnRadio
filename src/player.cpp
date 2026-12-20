@@ -22,6 +22,7 @@ struct Cmd {
   CmdType type;
   int arg = 0;
   Source source = Source::None;
+  int profile = -1;
   int station = -1;
   String url;
   String title;
@@ -103,6 +104,7 @@ static void handle(Cmd &c) {
         std::lock_guard<std::mutex> l(stMutex);
         st.source = c.source;
         st.station = c.station;
+        st.profile = c.profile;
         st.title = c.title;
         st.url = c.url;
         st.streamTitle = "";
@@ -261,23 +263,35 @@ void loop() {
 }
 
 void playStation(int index) {
+  int p;
+  {
+    std::lock_guard<std::recursive_mutex> l(configMutex);
+    p = Config::activeIndex();
+  }
+  playStation(p, index);
+}
+
+void playStation(int profile, int index) {
   Cmd *c = new Cmd{CmdType::PlayUrl};
   {
     std::lock_guard<std::recursive_mutex> l(configMutex);
-    if (config.stations.empty()) {
+    if (profile < 0 || profile >= (int)config.profiles.size()) profile = Config::activeIndex();
+    Profile &pr = Config::profile(profile);
+    if (pr.stations.empty()) {
       delete c;
       return;
     }
-    int n = config.stations.size();
+    int n = pr.stations.size();
     index = ((index % n) + n) % n;
-    c->url = config.stations[index].url;
-    c->title = config.stations[index].name;
-    if (config.lastStation != index) {
-      config.lastStation = index;
+    c->url = pr.stations[index].url;
+    c->title = pr.stations[index].name;
+    if (pr.lastStation != index) {
+      pr.lastStation = index;
       volumeChangedAt = millis();  // sauvegarde différée de la dernière station
     }
   }
   c->source = Source::Radio;
+  c->profile = profile;
   c->station = index;
   post(c);
 }
@@ -301,23 +315,28 @@ void togglePlay() {
     int idx;
     {
       std::lock_guard<std::recursive_mutex> l(configMutex);
-      idx = config.lastStation;
+      idx = Config::profile().lastStation;
     }
     playStation(idx);
   }
 }
 
-void nextStation() {
+static void stepStation(int delta) {
   Status s = status();
-  int idx = s.source == Source::Radio && s.station >= 0 ? s.station + 1 : config.lastStation;
+  if (s.source == Source::Radio && s.station >= 0) {
+    playStation(s.profile, s.station + delta);
+    return;
+  }
+  int idx;
+  {
+    std::lock_guard<std::recursive_mutex> l(configMutex);
+    idx = Config::profile().lastStation;
+  }
   playStation(idx);
 }
 
-void prevStation() {
-  Status s = status();
-  int idx = s.source == Source::Radio && s.station >= 0 ? s.station - 1 : config.lastStation;
-  playStation(idx);
-}
+void nextStation() { stepStation(1); }
+void prevStation() { stepStation(-1); }
 
 void playFile(const char *path, const String &title, bool loop) {
   Cmd *c = new Cmd{CmdType::PlayFile};

@@ -26,6 +26,16 @@ struct AlarmSetting {
 };
 
 static const int MAX_ALARMS = 8;
+static const int MAX_PROFILES = 6;
+
+// Un profil par personne : ses radios, ses podcasts, ses réveils.
+struct Profile {
+  String name;
+  int16_t lastStation = 0;  // reprise par la touche lecture
+  std::vector<Station> stations;
+  std::vector<Podcast> podcasts;
+  std::vector<AlarmSetting> alarms;  // source "radio:N" / "podcast:N" = listes de ce profil
+};
 
 struct AppConfig {
   // Réseau
@@ -44,12 +54,12 @@ struct AppConfig {
 
   // Audio
   uint8_t volume = 30;       // 0-100
-  int16_t lastStation = 0;   // reprise au démarrage / par la touche lecture
-  std::vector<Station> stations;
-  std::vector<Podcast> podcasts;
+
+  // Profils (tous les réveils de tous les profils sont actifs ; le profil actif sert aux touches)
+  std::vector<Profile> profiles;
+  uint8_t activeProfile = 0;
 
   // Réveil et crépuscule
-  std::vector<AlarmSetting> alarms;
   uint8_t snoozeMin = 9;
   uint8_t sunsetMin = 30;      // durée par défaut du crépuscule (extinction progressive)
   uint8_t rampSec = 60;        // montée du volume au réveil
@@ -61,6 +71,9 @@ extern AppConfig config;
 extern std::recursive_mutex configMutex;
 
 namespace Config {
+// Profil n° i (ou le profil actif si i est hors limites). À appeler sous configMutex.
+Profile &profile(int i = -1);
+int activeIndex();
 void begin();           // monte LittleFS et charge /config.json
 bool save();            // écrit /config.json
 void loadDefaults();

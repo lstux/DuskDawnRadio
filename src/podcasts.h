@@ -15,15 +15,18 @@ struct Episode {
   String duration;  // itunes:duration brute
 };
 
-// Lance (si besoin) la lecture du flux n° `index` de config.podcasts.
+// Lance (si besoin) la lecture du flux RSS `url` (un seul flux en cache à la fois).
 // force = true pour relire même si le cache est récent.
-void request(int index, bool force = false);
+void request(const String &url, bool force = false);
 
 // Remplit `doc` : état (loading / ok / error / idle), titre, épisodes.
-void toJson(int index, JsonDocument &doc);
+void toJson(const String &url, JsonDocument &doc);
 
-// Renvoie l'épisode `ep` du flux `index` s'il est en cache.
-bool episode(int index, int ep, Episode &out);
+// Renvoie l'épisode `ep` du flux `url` s'il est en cache.
+bool episode(const String &url, int ep, Episode &out);
+
+// URL du podcast n° `index` du profil `profile` ("" si absent).
+String urlOf(int profile, int index);
 
 // Exposé pour les tests sur PC : analyse un flux RSS octet par octet.
 class RssParser {

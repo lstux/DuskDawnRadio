@@ -27,9 +27,10 @@ td:first-child{color:var(--mut);width:45%}.ok{color:var(--ok)}.bad{color:var(--b
 .al{border-bottom:1px solid #333;padding:10px 0}.al:last-child{border:0}.days{display:flex;gap:4px;margin-top:8px}
 .days label{margin:0;flex:1;text-align:center;background:#111;border:1px solid #333;border-radius:6px;padding:6px 0;color:var(--fg);cursor:pointer}
 .days input{display:none}.days label:has(input:checked){background:var(--acc);color:#000}
+.pf{background:#333;color:var(--fg);border:0;border-radius:16px;padding:6px 14px;font-size:.95em;margin-top:8px;cursor:pointer}.pf.on{background:var(--acc);color:#000}
 .it{padding:9px;border-bottom:1px solid #333;cursor:pointer}.it:hover{background:#2a2f37}.it.cur{color:var(--acc)}
 </style></head><body>
-<header><div id="clock">--:--</div><div id="date"></div><div id="nextal" class="mut"></div></header>
+<header><div id="clock">--:--</div><div id="date"></div><div id="nextal" class="mut"></div><div id="profs" class="row" style="justify-content:center;flex-wrap:wrap"></div></header>
 <div id="banner" hidden style="max-width:640px;margin:0 auto 8px;padding:0 12px"><div class="card" style="border:1px solid var(--acc)">
 <div id="bantxt" style="font-size:1.1em"></div><div class="row"><button class="b s" id="bsnooze" onclick="alarm('snooze')">💤 Snooze</button>
 <button class="b" onclick="alarm('stop')">Arrêter</button></div></div></div>
@@ -90,7 +91,11 @@ td:first-child{color:var(--mut);width:45%}.ok{color:var(--ok)}.bad{color:var(--b
 <button class="b" onclick="saveWifi()">Se connecter</button>
 <button class="b s" onclick="if(confirm('Oublier le WiFi ?'))post('/api/wifi/forget',{})">Oublier le WiFi</button></div></section>
 
-<section id="regl"><div class="card"><h2>Réglages</h2>
+<section id="regl"><div class="card"><h2>Profils (<span id="pcount"></span>)</h2>
+<p class="mut">Chaque profil a ses radios, ses podcasts et ses réveils. Tous les réveils de tous les profils sonnent ; le profil choisi en haut sert aux touches de la carte.</p>
+<label>Nom du profil affiché</label><div class="row"><input id="pname"><button class="b s" style="margin:0" onclick="renameProfile()">Renommer</button></div>
+<div class="row"><button class="b s" onclick="addProfile()">+ Nouveau profil</button><button class="b s" onclick="delProfile()">Supprimer ce profil</button></div></div>
+<div class="card"><h2>Réglages</h2>
 <label>Nom sur le réseau (http://nom.local)</label><input id="hostname">
 <label>Fuseau horaire (règle POSIX)</label><select id="tz">
 <option value="CET-1CEST,M3.5.0,M10.5.0/3">Paris / Bruxelles / Genève</option>
@@ -105,7 +110,8 @@ td:first-child{color:var(--mut);width:45%}.ok{color:var(--ok)}.bad{color:var(--b
 <button class="b s" onclick="if(confirm('Redémarrer ?'))post('/api/reboot',{})">Redémarrer</button></div></section>
 </main><div id="toast"></div>
 <script>
-const $=id=>document.getElementById(id);let cfg={},offset=0,tmr;
+const $=id=>document.getElementById(id);let cfg={profiles:[{stations:[],podcasts:[],alarms:[]}],activeProfile:0},offset=0,tmr;
+const P=()=>cfg.activeProfile||0,prof=()=>cfg.profiles[P()]||cfg.profiles[0];
 function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(tmr);tmr=setTimeout(()=>t.style.display='none',3000)}
 async function post(u,d,quiet){try{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
 const j=await r.json();if(!r.ok)throw j.error||r.status;if(!quiet||j.reboot)toast(j.reboot?'Enregistré, redémarrage…':'Enregistré');return j}catch(e){toast('Erreur : '+e)}}
@@ -154,25 +160,25 @@ $('bplay').textContent=on?'■ Arrêt':'▶ Lecture';
 const pod=on&&p.source=='podcast'&&p.duration>0;$('prog').hidden=!pod;$('seek').hidden=!(on&&p.source=='podcast');
 if(pod){$('pos').max=p.duration;$('pos').value=p.position;$('postxt').textContent=hms(p.position)+' / '+hms(p.duration)}
 if(document.activeElement!==$('vol')){$('vol').value=p.volume}$('voltxt').textContent=p.volume+' %';
-document.querySelectorAll('#stlist .it').forEach((e,i)=>e.classList.toggle('cur',on&&p.source=='radio'&&p.station==i))}
+document.querySelectorAll('#stlist .it').forEach((e,i)=>e.classList.toggle('cur',on&&p.source=='radio'&&p.station==i&&p.profile==P()))}
 let vt;$('vol').oninput=()=>{$('voltxt').textContent=$('vol').value+' %';clearTimeout(vt);vt=setTimeout(()=>act('volume',+$('vol').value),120)};
-function renderStations(){$('stlist').innerHTML=cfg.stations.map((s,i)=>`<div class="it" data-i="${i}">📻 ${esc(s.name)}</div>`).join('')||'<p class="mut">Aucune station.</p>';
-document.querySelectorAll('#stlist .it').forEach(e=>e.onclick=()=>post('/api/player',{action:'station',index:+e.dataset.i},true).then(status));if(pl.volume!==undefined)showPlayer(pl)}
+function renderStations(){$('stlist').innerHTML=prof().stations.map((s,i)=>`<div class="it" data-i="${i}">📻 ${esc(s.name)}</div>`).join('')||'<p class="mut">Aucune station.</p>';
+document.querySelectorAll('#stlist .it').forEach(e=>e.onclick=()=>post('/api/player',{action:'station',profile:P(),index:+e.dataset.i},true).then(status));if(pl.volume!==undefined)showPlayer(pl)}
 function podRow(n,u){const d=document.createElement('div');d.className='st';
 d.innerHTML='<input placeholder="Nom"><input placeholder="URL du flux RSS"><button class="b s">✕</button>';
 d.children[0].value=n||'';d.children[1].value=u||'';d.children[2].onclick=()=>d.remove();$('pods').appendChild(d)}
-function savePods(){const p=[...document.querySelectorAll('#pods .st')].map(d=>({name:d.children[0].value,url:d.children[1].value})).filter(s=>s.url);post('/api/config',{podcasts:p}).then(loadCfg)}
+function savePods(){const p=[...document.querySelectorAll('#pods .st')].map(d=>({name:d.children[0].value,url:d.children[1].value})).filter(s=>s.url);post('/api/config',{profile:P(),podcasts:p}).then(loadCfg)}
 let podTimer;
 async function loadPod(refresh){clearTimeout(podTimer);const i=$('podsel').value;if(i===''){$('eps').innerHTML='<p class="mut">Ajoute un flux ci-dessous.</p>';return}
-try{const j=await (await fetch('/api/podcast?i='+i+(refresh?'&refresh=1':''))).json();
+try{const j=await (await fetch('/api/podcast?p='+P()+'&i='+i+(refresh?'&refresh=1':''))).json();
 if(j.state=='loading'||j.state=='idle'){$('eps').innerHTML='<p class="mut">Chargement du flux…</p>';podTimer=setTimeout(()=>loadPod(false),1500);return}
 if(j.state=='error'&&!j.episodes){$('eps').innerHTML='<p class="bad">'+esc(j.error)+'</p>';return}
 $('eps').innerHTML=(j.title?'<p><b>'+esc(j.title)+'</b></p>':'')+(j.episodes||[]).map((e,k)=>`<div class="it" data-k="${k}">▶ ${esc(e.title)}<div class="mut">${esc((e.date||'').replace(/ \d\d:\d\d:\d\d.*$/,''))}${e.duration?' · '+esc(e.duration):''}</div></div>`).join('');
-document.querySelectorAll('#eps .it').forEach(e=>e.onclick=()=>post('/api/podcast/play',{i:+i,ep:+e.dataset.k},true).then(status))
+document.querySelectorAll('#eps .it').forEach(e=>e.onclick=()=>post('/api/podcast/play',{p:P(),i:+i,ep:+e.dataset.k},true).then(status))
 }catch(e){$('eps').innerHTML='<p class="bad">Erreur de chargement</p>'}}
 $('podsel').onchange=()=>loadPod(false);
 const DN=['L','M','M','J','V','S','D'];
-function srcOptions(sel){const o=[];cfg.stations.forEach((s,i)=>o.push([`radio:${i}`,'📻 '+s.name]));cfg.podcasts.forEach((p,i)=>o.push([`podcast:${i}`,'🎙 '+p.name+' (dernier épisode)']));o.push(['bip','🔔 Bips']);
+function srcOptions(sel){const o=[];prof().stations.forEach((s,i)=>o.push([`radio:${i}`,'📻 '+s.name]));prof().podcasts.forEach((p,i)=>o.push([`podcast:${i}`,'🎙 '+p.name+' (dernier épisode)']));o.push(['bip','🔔 Bips']);
 return o.map(([v,t])=>`<option value="${v}"${v==sel?' selected':''}>${esc(t)}</option>`).join('')}
 function alarmRow(a,i){const d=document.createElement('div');d.className='al';
 d.innerHTML=`<div class="row"><input type="checkbox" class="aen"${a.enabled?' checked':''}><input type="time" class="atime" style="width:auto;font-size:1.4em" value="${String(a.hour).padStart(2,'0')}:${String(a.minute).padStart(2,'0')}">
@@ -185,13 +191,13 @@ d.innerHTML=`<div class="row"><input type="checkbox" class="aen"${a.enabled?' ch
 <button class="b s atest">Tester (aurore en 1 min)</button>`;
 d.querySelector('.avol').oninput=e=>d.querySelector('.avt').textContent=e.target.value+' %';
 d.querySelector('.adel').onclick=()=>d.remove();
-d.querySelector('.atest').onclick=()=>{toast('Essai : aurore en 1 minute puis réveil');post('/api/alarm',{action:'test',sec:60,index:[...$('alarms').children].indexOf(d)},true).then(status)};
+d.querySelector('.atest').onclick=()=>{toast('Essai : aurore en 1 minute puis réveil');post('/api/alarm',{action:'test',sec:60,profile:P(),index:[...$('alarms').children].indexOf(d)},true).then(status)};
 $('alarms').appendChild(d)}
 function addAlarm(){if($('alarms').children.length>=8)return toast('8 réveils maximum');alarmRow({enabled:true,hour:7,minute:0,days:31,source:'radio:0',sunrise:30,volume:35})}
 function readAlarms(){return [...$('alarms').children].map(d=>{const [h,m]=(d.querySelector('.atime').value||'07:00').split(':');
 let days=0;d.querySelectorAll('.days input').forEach(c=>{if(c.checked)days|=1<<+c.dataset.k});
 return {enabled:d.querySelector('.aen').checked,hour:+h,minute:+m,days,source:d.querySelector('.asrc').value,sunrise:+d.querySelector('.asun').value,volume:+d.querySelector('.avol').value}})}
-function saveAlarms(){post('/api/config',{alarms:readAlarms()}).then(loadCfg)}
+function saveAlarms(){post('/api/config',{profile:P(),alarms:readAlarms()}).then(loadCfg)}
 function saveAlarmOpts(){post('/api/config',{snoozeMin:+$('snoozeMin').value,rampSec:+$('rampSec').value,alarmTimeoutMin:+$('alarmTimeoutMin').value})}
 function alarm(a){post('/api/alarm',{action:a},true).then(status)}
 let al={};
@@ -200,8 +206,14 @@ function showAlarm(a){al=a;const b=a.state!='idle';$('banner').hidden=!b;
 $('bantxt').textContent={sunrise:'🌅 Aurore en cours, réveil dans '+hms(a.ringIn),ringing:'⏰ Debout !',snoozed:'💤 Snooze, reprise dans '+hms(a.snoozeLeft)}[a.state]||'';
 $('bsnooze').hidden=a.state!='ringing';
 $('bsunset').textContent=a.sunset?'Arrêter le crépuscule':'🌙 Lancer le crépuscule';$('sunsetinfo').textContent=a.sunset?'Extinction dans '+hms(a.sunsetLeft):'';
-$('nextal').textContent=a.next?'⏰ '+new Date(a.next*1000).toLocaleString('fr-FR',{weekday:'long',hour:'2-digit',minute:'2-digit',timeZone:cfg.tzName}):''}
-function saveSt(){const st=[...document.querySelectorAll('#stations .st')].map(d=>({name:d.children[0].value,url:d.children[1].value})).filter(s=>s.url);post('/api/config',{stations:st}).then(loadCfg)}
+$('nextal').textContent=a.next?'⏰ '+new Date(a.next*1000).toLocaleString('fr-FR',{weekday:'long',hour:'2-digit',minute:'2-digit',timeZone:cfg.tzName})+(a.nextProfile&&cfg.profiles.length>1?' ('+a.nextProfile+')':''):''}
+function renderProfiles(){$('profs').innerHTML=cfg.profiles.map((p,i)=>`<button class="pf${i==P()?' on':''}" data-i="${i}">${esc(p.name)}</button>`).join('');
+document.querySelectorAll('.pf').forEach(b=>b.onclick=()=>{if(+b.dataset.i==P())return;post('/api/config',{activeProfile:+b.dataset.i},true).then(loadCfg)});
+$('pname').value=prof().name;$('pcount').textContent=cfg.profiles.length}
+function renameProfile(){if($('pname').value)post('/api/config',{profile:P(),name:$('pname').value}).then(loadCfg)}
+function addProfile(){const n=prompt('Nom du nouveau profil ?');if(n)post('/api/config',{addProfile:n}).then(loadCfg)}
+function delProfile(){if(cfg.profiles.length<2)return toast('Il faut garder au moins un profil');if(confirm('Supprimer le profil '+prof().name+' (radios, podcasts et réveils) ?'))post('/api/config',{deleteProfile:P()}).then(loadCfg)}
+function saveSt(){const st=[...document.querySelectorAll('#stations .st')].map(d=>({name:d.children[0].value,url:d.children[1].value})).filter(s=>s.url);post('/api/config',{profile:P(),stations:st}).then(loadCfg)}
 function saveCfg(){const d={hostname:$('hostname').value,tz:$('tz').value,ntpServer:$('ntpServer').value,ledCount:+$('ledCount').value,ledBrightness:+$('ledBrightness').value};
 if($('apPass').value){if($('apPass').value.length<8)return toast('8 caractères minimum');d.apPass=$('apPass').value}
 post('/api/config',d).then(loadCfg)}
@@ -209,9 +221,9 @@ const TZN={'CET-1CEST,M3.5.0,M10.5.0/3':'Europe/Paris','WET0WEST,M3.5.0/1,M10.5.
 async function loadCfg(){cfg=await (await fetch('/api/config')).json();cfg.tzName=TZN[cfg.tz];
 ['hostname','ntpServer','ledCount','ledBrightness'].forEach(k=>$(k).value=cfg[k]);
 if(![...$('tz').options].some(o=>o.value==cfg.tz))$('tz').add(new Option(cfg.tz,cfg.tz));$('tz').value=cfg.tz;
-$('ssid').value=cfg.wifiSsid||'';$('stations').innerHTML='';cfg.stations.forEach(s=>stRow(s.name,s.url));renderStations();
-const ps=$('podsel').value;$('podsel').innerHTML=cfg.podcasts.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');if(ps!==''&&ps<cfg.podcasts.length)$('podsel').value=ps;
-$('pods').innerHTML='';cfg.podcasts.forEach(p=>podRow(p.name,p.url));
-$('alarms').innerHTML='';cfg.alarms.forEach(alarmRow);['snoozeMin','rampSec','alarmTimeoutMin'].forEach(k=>$(k).value=cfg[k]);$('sunmin').value=cfg.sunsetMin}
+renderProfiles();$('ssid').value=cfg.wifiSsid||'';$('stations').innerHTML='';prof().stations.forEach(s=>stRow(s.name,s.url));renderStations();
+const ps=$('podsel').value;$('podsel').innerHTML=prof().podcasts.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');if(ps!==''&&ps<prof().podcasts.length)$('podsel').value=ps;
+$('pods').innerHTML='';prof().podcasts.forEach(p=>podRow(p.name,p.url));
+$('alarms').innerHTML='';prof().alarms.forEach(alarmRow);['snoozeMin','rampSec','alarmTimeoutMin'].forEach(k=>$(k).value=cfg[k]);$('sunmin').value=cfg.sunsetMin}
 loadCfg();status();setInterval(status,2000);setInterval(tick,1000);
 </script></body></html>)rawliteral";

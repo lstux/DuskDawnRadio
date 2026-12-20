@@ -19,7 +19,8 @@ static const uint8_t START_VOLUME = 3;
 
 static std::recursive_mutex mtx;
 static State state = State::Idle;
-static int current = -1;  // index du réveil dans config.alarms, -1 pour un essai
+static int curProfile = -1;
+static int current = -1;  // index du réveil dans les réveils du profil, -1 pour un essai
 static AlarmSetting cur;
 static uint32_t sunriseStartMs = 0, sunriseDurMs = 0;
 static uint32_t ringStartMs = 0, snoozeUntilMs = 0;
@@ -95,13 +96,13 @@ static void startAudio() {
   bool hasStations;
   {
     std::lock_guard<std::recursive_mutex> lc(configMutex);
-    hasStations = !config.stations.empty();
+    hasStations = !Config::profile(curProfile).stations.empty();
   }
   if (radio >= 0 && hasStations) {
-    Player::playStation(radio);
-  } else if (pod >= 0) {
+    Player::playStation(curProfile, radio);
+  } else if (pod >= 0 && Podcasts::urlOf(curProfile, pod).length()) {
     Podcasts::Episode ep;
-    if (Podcasts::episode(pod, 0, ep)) Player::playUrl(ep.url, ep.title, Player::Source::Podcast);
+    if (Podcasts::episode(Podcasts::urlOf(curProfile, pod), 0, ep)) Player::playUrl(ep.url, ep.title, Player::Source::Podcast);
     else waitingEpisode = true;  // flux pas encore lu : on attend un peu, puis secours
   } else {
     usingFallback = true;
@@ -117,12 +118,13 @@ static void ring() {
   log_i("Réveil !");
 }
 
-static void begin(int index, const AlarmSetting &a, uint32_t msUntilRing, uint32_t sunriseMs) {
+static void begin(int profile, int index, const AlarmSetting &a, uint32_t msUntilRing, uint32_t sunriseMs) {
+  curProfile = profile;
   current = index;
   cur = a;
   sunset = false;
   int pod = sourceIndex(a.source, "podcast:");
-  if (pod >= 0) Podcasts::request(pod, true);  // le dernier épisode sera prêt à l'heure
+  if (pod >= 0) Podcasts::request(Podcasts::urlOf(profile, pod), true);  // le dernier épisode sera prêt à l'heure
   if (sunriseMs == 0 || msUntilRing == 0) {
     ring();
     return;
@@ -149,9 +151,12 @@ static void finish(bool keepLight) {
   // Réveil ponctuel : désactivé une fois passé.
   if (current >= 0) {
     std::lock_guard<std::recursive_mutex> l(configMutex);
-    if (current < (int)config.alarms.size() && config.alarms[current].days == 0) {
-      config.alarms[current].enabled = false;
-      Config::save();
+    if (curProfile >= 0 && curProfile < (int)config.profiles.size()) {
+      auto &alarms = config.profiles[curProfile].alarms;
+      if (current < (int)alarms.size() && alarms[current].days == 0) {
+        alarms[current].enabled = false;
+        Config::save();
+      }
     }
   }
   state = State::Idle;
@@ -182,15 +187,17 @@ bool busy() {
   return state != State::Idle;
 }
 
-void test(uint16_t sunriseSec, int alarmIndex) {
+void test(uint16_t sunriseSec, int profile, int alarmIndex) {
   std::lock_guard<std::recursive_mutex> l(mtx);
   if (state != State::Idle) finish(false);
   AlarmSetting a;
   {
     std::lock_guard<std::recursive_mutex> lc(configMutex);
-    if (alarmIndex >= 0 && alarmIndex < (int)config.alarms.size()) a = config.alarms[alarmIndex];
+    if (profile < 0 || profile >= (int)config.profiles.size()) profile = Config::activeIndex();
+    const auto &alarms = Config::profile(profile).alarms;
+    if (alarmIndex >= 0 && alarmIndex < (int)alarms.size()) a = alarms[alarmIndex];
   }
-  begin(-1, a, sunriseSec * 1000UL, sunriseSec * 1000UL);
+  begin(profile, -1, a, sunriseSec * 1000UL, sunriseSec * 1000UL);
 }
 
 void startSunset(uint8_t minutes) {
@@ -249,15 +256,18 @@ static void checkSchedule() {
 
   time_t minuteStart = minute * 60;
   std::lock_guard<std::recursive_mutex> lc(configMutex);
-  for (int i = 0; i < (int)config.alarms.size(); i++) {
-    const AlarmSetting &a = config.alarms[i];
-    time_t ringAt = minuteStart + a.sunrise * 60;  // l'aurore commence « sunrise » minutes avant
-    struct tm t;
-    localtime_r(&ringAt, &t);
-    if (matches(a, t)) {
-      uint32_t msUntil = (uint32_t)max<int64_t>(0, (int64_t)(ringAt - now) * 1000);
-      begin(i, a, msUntil, a.sunrise * 60000UL);
-      return;
+  for (int p = 0; p < (int)config.profiles.size(); p++) {
+    const auto &alarms = config.profiles[p].alarms;
+    for (int i = 0; i < (int)alarms.size(); i++) {
+      const AlarmSetting &a = alarms[i];
+      time_t ringAt = minuteStart + a.sunrise * 60;  // l'aurore commence « sunrise » minutes avant
+      struct tm t;
+      localtime_r(&ringAt, &t);
+      if (matches(a, t)) {
+        uint32_t msUntil = (uint32_t)max<int64_t>(0, (int64_t)(ringAt - now) * 1000);
+        begin(p, i, a, msUntil, a.sunrise * 60000UL);
+        return;  // un seul réveil à la fois : le premier trouvé
+      }
     }
   }
 }
@@ -300,7 +310,7 @@ void loop() {
       if (waitingEpisode) {
         Podcasts::Episode ep;
         int pod = sourceIndex(cur.source, "podcast:");
-        if (Podcasts::episode(pod, 0, ep)) {
+        if (Podcasts::episode(Podcasts::urlOf(curProfile, pod), 0, ep)) {
           waitingEpisode = false;
           Player::playUrl(ep.url, ep.title, Player::Source::Podcast);
           ringStartMs = now - min<uint32_t>(el, ramp);  // la montée de volume continue
@@ -373,6 +383,7 @@ void statusJson(JsonObject obj) {
   const char *names[] = {"idle", "sunrise", "ringing", "snoozed"};
   obj["state"] = names[(int)state];
   obj["index"] = current;
+  obj["profile"] = curProfile;
   if (state == State::Snoozed) obj["snoozeLeft"] = (int32_t)(snoozeUntilMs - millis()) / 1000;
   if (state == State::Sunrise) obj["ringIn"] = (int32_t)(sunriseStartMs + sunriseDurMs - millis()) / 1000;
   obj["sunset"] = sunset;
@@ -380,15 +391,24 @@ void statusJson(JsonObject obj) {
 
   if (!Clock::timeValid()) return;
   time_t now = time(nullptr), best = 0;
+  int bestProfile = -1;
   {
     std::lock_guard<std::recursive_mutex> lc(configMutex);
-    for (const auto &a : config.alarms) {
-      if (!a.enabled) continue;
-      time_t n = nextRing(a, now);
-      if (n && (!best || n < best)) best = n;
+    for (int p = 0; p < (int)config.profiles.size(); p++) {
+      for (const auto &a : config.profiles[p].alarms) {
+        if (!a.enabled) continue;
+        time_t n = nextRing(a, now);
+        if (n && (!best || n < best)) {
+          best = n;
+          bestProfile = p;
+        }
+      }
+    }
+    if (best) {
+      obj["next"] = (uint32_t)best;
+      obj["nextProfile"] = config.profiles[bestProfile].name;
     }
   }
-  if (best) obj["next"] = (uint32_t)best;
 }
 
 }  // namespace Alarm

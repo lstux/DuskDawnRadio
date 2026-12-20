@@ -13,7 +13,7 @@ void loop();
 void stop();                    // arrête le réveil en cours (la lampe reste allumée)
 void snooze();
 bool busy();                    // aurore, sonnerie ou snooze en cours
-void test(uint16_t sunriseSec, int alarmIndex);  // essai : aurore accélérée puis sonnerie
+void test(uint16_t sunriseSec, int profile, int alarmIndex);  // essai : aurore accélérée puis sonnerie
 void startSunset(uint8_t minutes);  // 0 = durée par défaut
 void cancelSunset();
 bool sunsetActive();
