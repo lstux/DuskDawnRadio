@@ -12,7 +12,7 @@ webradios, podcasts, enceinte Bluetooth, réveil avec aurore et crépuscule sur 
 | 1 | Configuration, WiFi (point d'accès + portail captif), interface web, heure NTP + DS3231, lampe LEDs, touches | **fait (v0.1.0)** |
 | 2 | Webradios | **fait (v0.2.0)** |
 | 2b | Mode enceinte Bluetooth | à faire |
-| 3 | Réveil, aurore et crépuscule | à faire |
+| 3 | Réveil, aurore et crépuscule | **fait (v0.3.0)** |
 | 4 | Podcasts (flux RSS) | **fait (v0.2.0)** |
 | 5 | Écran OLED | à faire |
 
@@ -68,10 +68,25 @@ Si le WiFi enregistré est injoignable pendant 20 s, le point d'accès se rouvre
 
 | Touche | Appui court | Appui long (0,8 s) | Appui très long (8 s) |
 |---|---|---|---|
-| KEY1 | allume / éteint la lampe | | oublie le WiFi et rouvre le point d'accès |
+| KEY1 | allume / éteint la lampe | lance / arrête le crépuscule | oublie le WiFi et rouvre le point d'accès |
 | KEY2 | lecture / arrêt (reprend la dernière station) | pause | |
 | KEY3 | volume - | station précédente | |
 | KEY6 | volume + | station suivante | |
+
+Pendant un réveil (aurore, sonnerie ou snooze) : **KEY2 arrête**, les autres touches font **snooze**.
+
+## Réveil, aurore et crépuscule
+
+- Onglet **Réveil** : jusqu'à 8 réveils, chacun avec ses jours (aucun jour coché = une seule fois), son son
+  (une webradio, le dernier épisode d'un podcast ou des bips), la durée de l'aurore et le volume final.
+- **Aurore** : avant l'heure, le bandeau passe de la nuit au rouge sombre, à l'orangé puis au blanc chaud.
+  À l'heure, le son démarre tout bas et monte jusqu'au volume choisi (durée réglable).
+- **Secours** : si rien ne sort au bout de 20 s (WiFi coupé, flux en panne), des bips générés dans la carte prennent le relais.
+  Le réveil fonctionne sans Internet tant que l'heure est connue (DS3231, ou NTP depuis le démarrage).
+- **Snooze** réglable (9 min par défaut), arrêt automatique au bout d'une heure. Après l'arrêt, la lampe reste allumée.
+- Toucher à la lampe pendant l'aurore l'annule.
+- **Crépuscule** : la lumière baisse jusqu'à s'éteindre (30 min par défaut), la musique en cours baisse avec elle puis s'arrête.
+- Bouton « Tester » : aurore accélérée en 1 minute, puis sonnerie.
 
 ## Webradios et podcasts
 
@@ -103,6 +118,7 @@ Si le WiFi enregistré est injoignable pendant 20 s, le point d'accès se rouvre
 | POST | `/api/player` | `{"action": "station", "index": 0}`, ou `toggle`, `stop`, `pause`, `next`, `prev`, `volume` / `seek` avec `value`, `url` avec `url` et `title` |
 | GET | `/api/podcast?i=0` | épisodes du podcast n° 0 (`state` = `loading` : redemander ; `&refresh=1` pour relire le flux) |
 | POST | `/api/podcast/play` | `{"i": 0, "ep": 3}` |
+| POST | `/api/alarm` | `{"action": "stop"}`, `snooze`, `test` (`sec`, `index`), `sunset` (`minutes`), `cancelSunset` |
 | POST | `/api/time` | `{"epoch": 1766247970}` (UTC) |
 | POST | `/api/reboot` | redémarre |
 
@@ -121,6 +137,7 @@ src/light.*        bandeau WS2812B
 src/codec.*        codec ES8388 (I2C interne)
 src/player.*       lecteur audio (ESP32-audioI2S, tâche dédiée)
 src/podcasts.*     flux RSS des podcasts
+src/alarm.*        réveils, aurore, snooze, crépuscule, sonnerie de secours
 src/keys.*         touches (anti-rebond, appuis courts / longs)
 src/web.*          serveur web et API
 src/web_ui.h       page web embarquée

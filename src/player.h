@@ -6,7 +6,7 @@
 // depuis n'importe quelle tâche (interface web, touches, réveil).
 namespace Player {
 
-enum class Source : uint8_t { None, Radio, Podcast };
+enum class Source : uint8_t { None, Radio, Podcast, File };
 
 struct Status {
   Source source = Source::None;
@@ -35,7 +35,9 @@ void togglePause();
 void togglePlay();  // arrête, ou relance la dernière station
 void nextStation();
 void prevStation();
-void setVolume(uint8_t v);  // 0-100
+void playFile(const char *path, const String &title, bool loop);  // fichier LittleFS (sonnerie de secours)
+void setVolume(uint8_t v, bool persist = true);  // 0-100 ; persist = false pour une montée temporaire (réveil)
+void restoreVolume();                            // revient au volume enregistré
 void volumeStep(int delta);
 void seek(int deltaSec);    // podcasts uniquement
 

@@ -14,6 +14,19 @@ struct Podcast {
   String url;  // flux RSS
 };
 
+// Un réveil. days : bit 0 = lundi ... bit 6 = dimanche ; 0 = une seule fois (se désactive après).
+struct AlarmSetting {
+  bool enabled = true;
+  uint8_t hour = 7;
+  uint8_t minute = 0;
+  uint8_t days = 0x1F;         // lundi à vendredi
+  String source = "radio:0";   // "radio:N", "podcast:N" (dernier épisode) ou "bip"
+  uint8_t sunrise = 30;        // durée de l'aurore avant l'heure du réveil, en minutes (0 = sans)
+  uint8_t volume = 35;         // volume atteint en fin de montée (0-100)
+};
+
+static const int MAX_ALARMS = 8;
+
 struct AppConfig {
   // Réseau
   String hostname = "radio-reveil";
@@ -34,6 +47,13 @@ struct AppConfig {
   int16_t lastStation = 0;   // reprise au démarrage / par la touche lecture
   std::vector<Station> stations;
   std::vector<Podcast> podcasts;
+
+  // Réveil et crépuscule
+  std::vector<AlarmSetting> alarms;
+  uint8_t snoozeMin = 9;
+  uint8_t sunsetMin = 30;      // durée par défaut du crépuscule (extinction progressive)
+  uint8_t rampSec = 60;        // montée du volume au réveil
+  uint8_t alarmTimeoutMin = 60;  // arrêt automatique d'un réveil que personne n'arrête
 };
 
 extern AppConfig config;

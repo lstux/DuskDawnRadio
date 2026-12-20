@@ -1,6 +1,7 @@
 #include "player.h"
 
 #include <Audio.h>
+#include <LittleFS.h>
 #include <WiFi.h>
 
 #include <mutex>
@@ -15,7 +16,7 @@ namespace Player {
 // Si c'est l'inverse sur ta carte, passe cette valeur à false.
 static const bool HEADPHONE_ACTIVE_LOW = true;
 
-enum class CmdType : uint8_t { PlayUrl, Stop, TogglePause, Volume, Seek };
+enum class CmdType : uint8_t { PlayUrl, PlayFile, Stop, TogglePause, Volume, Seek };
 
 struct Cmd {
   CmdType type;
@@ -35,6 +36,7 @@ static uint32_t retryAt = 0;          // reconnexion d'une radio coupée
 static uint8_t retryCount = 0;
 static uint32_t notRunningSince = 0;
 static volatile bool eofFlag = false;
+static bool loopFile = false;
 static uint32_t volumeChangedAt = 0;  // sauvegarde différée du volume
 
 static void post(Cmd *c) {
@@ -74,6 +76,12 @@ static void onAudioInfo(Audio::msg_t m) {
 }
 
 static bool connect(const String &url) {
+  if (url.startsWith("/")) {  // fichier local
+    bool ok = audio->connecttoFS(LittleFS, url.c_str());
+    std::lock_guard<std::mutex> l(stMutex);
+    st.error = ok ? "" : "Fichier illisible";
+    return ok;
+  }
   if (WiFi.status() != WL_CONNECTED) {
     std::lock_guard<std::mutex> l(stMutex);
     st.error = "Pas de connexion WiFi";
@@ -87,8 +95,10 @@ static bool connect(const String &url) {
 
 static void handle(Cmd &c) {
   switch (c.type) {
+    case CmdType::PlayFile:
     case CmdType::PlayUrl: {
       audio->stopSong();
+      loopFile = c.type == CmdType::PlayFile && c.arg;
       {
         std::lock_guard<std::mutex> l(stMutex);
         st.source = c.source;
@@ -157,12 +167,18 @@ static void supervise() {
   }
   if (!s.active || s.paused) return;
 
-  if (eofFlag && s.source == Source::Podcast) {
+  if (eofFlag && s.source == Source::File && loopFile) {
+    eofFlag = false;
+    connect(s.url);  // sonnerie en boucle
+    return;
+  }
+  if (eofFlag && (s.source == Source::Podcast || s.source == Source::File)) {
     eofFlag = false;
     std::lock_guard<std::mutex> l(stMutex);
     st.active = false;
     return;
   }
+  if (s.source == Source::File) return;  // pas de reconnexion pour un fichier
 
   if (running) {
     notRunningSince = 0;
@@ -303,17 +319,35 @@ void prevStation() {
   playStation(idx);
 }
 
-void setVolume(uint8_t v) {
+void playFile(const char *path, const String &title, bool loop) {
+  Cmd *c = new Cmd{CmdType::PlayFile};
+  c->url = path;
+  c->title = title;
+  c->source = Source::File;
+  c->arg = loop;
+  post(c);
+}
+
+void restoreVolume() {
+  uint8_t v;
+  {
+    std::lock_guard<std::recursive_mutex> l(configMutex);
+    v = config.volume;
+  }
+  setVolume(v, false);
+}
+
+void setVolume(uint8_t v, bool persist) {
   v = min<uint8_t>(v, 100);
   {
     std::lock_guard<std::mutex> l(stMutex);
     st.volume = v;
   }
-  {
+  if (persist) {
     std::lock_guard<std::recursive_mutex> l(configMutex);
     config.volume = v;
+    volumeChangedAt = millis();
   }
-  volumeChangedAt = millis();
   Cmd *c = new Cmd{CmdType::Volume};
   c->arg = v;
   post(c);
@@ -343,6 +377,7 @@ const char *sourceName(Source s) {
   switch (s) {
     case Source::Radio: return "radio";
     case Source::Podcast: return "podcast";
+    case Source::File: return "file";
     default: return "none";
   }
 }

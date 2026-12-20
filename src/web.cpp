@@ -4,6 +4,7 @@
 #include <ESPAsyncWebServer.h>
 #include <WiFi.h>
 
+#include "alarm.h"
 #include "clock.h"
 #include "config.h"
 #include "light.h"
@@ -74,6 +75,8 @@ static void handleStatus(AsyncWebServerRequest *req) {
   pl["position"] = ps.position;
   pl["duration"] = ps.duration;
   pl["volume"] = ps.volume;
+
+  Alarm::statusJson(doc["alarm"].to<JsonObject>());
 
   JsonObject sys = doc["system"].to<JsonObject>();
   sys["uptime"] = millis() / 1000;
@@ -197,6 +200,21 @@ void begin() {
       return;
     }
     Player::playUrl(ep.url, ep.title, Player::Source::Podcast);
+    req->send(200, "application/json", "{\"ok\":true}");
+  });
+
+  // Réveil : {"action": "stop" | "snooze" | "test" (sec, index) | "sunset" (minutes) | "cancelSunset"}
+  postJson("/api/alarm", [](AsyncWebServerRequest *req, JsonVariant &json) {
+    String action = json["action"] | "";
+    if (action == "stop") Alarm::stop();
+    else if (action == "snooze") Alarm::snooze();
+    else if (action == "test") Alarm::test(constrain(json["sec"] | 60, 0, 3600), json["index"] | 0);
+    else if (action == "sunset") Alarm::startSunset(constrain(json["minutes"] | 0, 0, 120));
+    else if (action == "cancelSunset") Alarm::cancelSunset();
+    else {
+      req->send(400, "application/json", "{\"error\":\"action inconnue\"}");
+      return;
+    }
     req->send(200, "application/json", "{\"ok\":true}");
   });
 
