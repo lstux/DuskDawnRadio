@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DuskDawnRadio · Installer le firmware</title>
+  <style>
+    :root { --bg:#14161a; --card:#1f232a; --fg:#e8e6e3; --mut:#9aa0a6; --acc:#ffb347; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:system-ui,sans-serif; background:linear-gradient(180deg,#1b1530 0,#14161a 280px); color:var(--fg); }
+    main { max-width:720px; margin:auto; padding:24px 16px; }
+    h1 { font-weight:300; font-size:2em; margin:.2em 0; } h1 b { color:var(--acc); font-weight:600; }
+    h2 { font-size:1.1em; color:var(--acc); margin-top:0; }
+    .panel { background:var(--card); border-radius:12px; padding:18px; margin:16px 0; }
+    .muted { color:var(--mut); font-size:.92em; }
+    .button { background:var(--acc); color:#000; border:0; border-radius:8px; padding:11px 18px; font-size:1em; cursor:pointer; }
+    .button.s { background:#333; color:var(--fg); }
+    a { color:var(--acc); } code { background:#111; padding:1px 5px; border-radius:4px; }
+    li { margin:6px 0; } table { border-collapse:collapse; } td { padding:3px 12px 3px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Dusk<b>Dawn</b>Radio</h1>
+    <p class="muted">Radio-réveil avec aurore et crépuscule pour l'AI-Thinker ESP32 Audio Kit v2.2 (ESP32-A1S, ES8388).</p>
+
+    <section class="panel">
+      <h2>Installer le firmware</h2>
+      <p>Sur un ordinateur avec Chrome ou Edge :</p>
+      <ol>
+        <li>Branche la carte par le port micro-USB <strong>UART</strong> (pas celui marqué POWER).</li>
+        <li>Clique sur « Installer », choisis le port série de la carte (CP2102 ou CH340 selon les séries).</li>
+        <li>Si la connexion échoue : maintiens <strong>BOOT</strong>, appuie sur <strong>RST</strong>, relâche BOOT, puis réessaie.</li>
+        <li>Première installation : accepte l'effacement. Pour une mise à jour, refuse-le pour garder ton WiFi et tes réglages.</li>
+      </ol>
+      <p id="missing" hidden>Le firmware n'est pas publié ici : cette page ne fonctionne que sur le site déployé par GitHub Pages.</p>
+      <esp-web-install-button manifest="firmware/manifest.json" hidden>
+        <button slot="activate" class="button">Installer DuskDawnRadio</button>
+        <span slot="unsupported">Ce navigateur ne sait pas flasher : utilise Chrome ou Edge sur ordinateur.</span>
+        <span slot="not-allowed">La page doit être ouverte en HTTPS.</span>
+      </esp-web-install-button>
+      <p class="muted" id="versionLine" hidden>Version proposée : <strong id="version">?</strong> · <a id="factory" href="#">image complète (.bin à l'adresse 0x0)</a></p>
+    </section>
+
+    <section class="panel">
+      <h2>Avant de brancher</h2>
+      <table>
+        <tr><td>DIP switches</td><td>1 et 3 sur ON, 2, 4 et 5 sur OFF</td></tr>
+        <tr><td>I2C (OLED, DS3231)</td><td>SDA = IO23, SCL = IO18</td></tr>
+        <tr><td>LEDs WS2812B</td><td>IO22</td></tr>
+      </table>
+      <p class="muted">La DS3231 et l'OLED sont facultatives : sans elles, l'heure vient d'Internet.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Premier démarrage</h2>
+      <ol>
+        <li>Connecte ton téléphone au WiFi <strong>RadioReveil-XXXX</strong>, mot de passe <code>radioreveil</code>.</li>
+        <li>La page de configuration s'ouvre (sinon : <code>http://192.168.4.1</code>). Onglet WiFi : choisis ton réseau.</li>
+        <li>La carte redémarre ; l'interface est ensuite sur <code>http://radio-reveil.local</code>.</li>
+      </ol>
+      <p class="muted">Pour revenir au point d'accès : maintiens KEY1 pendant 8 secondes.</p>
+    </section>
+
+    <section class="panel" id="monitor">
+      <h2>Moniteur série</h2>
+      <p class="muted">Pour lire les messages de la carte (adresse IP, erreurs). Ferme-le avant de flasher.</p>
+      <p id="monUnsupported" hidden>Ce navigateur n'a pas le port série : utilise Chrome ou Edge sur ordinateur.</p>
+      <p>
+        <button class="button s" id="monOpen">Ouvrir le moniteur série</button>
+        <button class="button s" id="monClose" hidden>Fermer</button>
+        <button class="button s" id="monCopy" hidden>Copier</button>
+        <button class="button s" id="monClear" hidden>Effacer</button>
+      </p>
+      <pre id="monLog" hidden style="max-height:50vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;background:#111;padding:8px;border-radius:6px"></pre>
+    </section>
+
+    <p class="muted">Sources : <a href="https://github.com/lstux/DuskDawnRadio">github.com/lstux/DuskDawnRadio</a> · GPL-3.0 · fourni sans garantie.</p>
+  </main>
+  <script type="module">
+    const $ = (s) => document.querySelector(s);
+    const show = (id, on) => { $(id).hidden = !on; };
+
+    try {
+      const r = await fetch("firmware/manifest.json", { cache: "no-store" });
+      if (!r.ok) throw new Error();
+      const manifest = await r.json();
+      await import("./esp-web-tools/install-button.js");
+      $("esp-web-install-button").hidden = false;
+      $("#version").textContent = manifest.version;
+      const latest = await (await fetch("firmware/latest.json", { cache: "no-store" })).json();
+      $("#factory").href = "firmware/" + latest.factory;
+      show("#versionLine", true);
+    } catch { show("#missing", true); }
+
+    const mon = { port: null, reader: null, text: "" };
+    const log = $("#monLog");
+    const setMon = (open) => { for (const [id, on] of [["#monOpen", !open], ["#monClose", open], ["#monCopy", open], ["#monClear", open], ["#monLog", open]]) show(id, on); };
+    if (!("serial" in navigator)) { show("#monUnsupported", true); $("#monOpen").hidden = true; }
+    const push = (t) => { mon.text = (mon.text + t).slice(-60000); log.textContent = mon.text; log.scrollTop = log.scrollHeight; };
+    $("#monOpen").onclick = async () => {
+      try {
+        mon.port = await navigator.serial.requestPort();
+        await mon.port.open({ baudRate: 115200 });
+      } catch (e) { if (e.name !== "NotFoundError") push(`\n[port : ${e.message}]\n`); setMon(!!mon.text); return; }
+      setMon(true); push("[connecté, 115200 bauds : appuie sur RST pour voir le démarrage]\n");
+      const decoder = new TextDecoder();
+      try {
+        mon.reader = mon.port.readable.getReader();
+        try { for (;;) { const { value, done } = await mon.reader.read(); if (done) break; push(decoder.decode(value, { stream: true })); } }
+        finally { mon.reader.releaseLock(); }
+      } catch (e) { push(`\n[lecture arrêtée : ${e.message}]\n`); }
+      try { await mon.port.close(); } catch {}
+      mon.port = null; push("\n[fermé]\n"); $("#monOpen").hidden = false; $("#monClose").hidden = true;
+    };
+    $("#monClose").onclick = async () => { try { await mon.reader?.cancel(); } catch {} };
+    $("#monClear").onclick = () => { mon.text = ""; log.textContent = ""; };
+    $("#monCopy").onclick = () => navigator.clipboard.writeText(mon.text);
+  </script>
+</body>
+</html>
