@@ -1,11 +1,17 @@
 #pragma once
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <mutex>
 #include <vector>
 
 struct Station {
   String name;
   String url;
+};
+
+struct Podcast {
+  String name;
+  String url;  // flux RSS
 };
 
 struct AppConfig {
@@ -23,12 +29,16 @@ struct AppConfig {
   uint16_t ledCount = 16;
   uint8_t ledBrightness = 128;  // luminosité maximale globale
 
-  // Audio (utilisé à l'étape 2)
-  uint8_t volume = 40;  // 0-100
+  // Audio
+  uint8_t volume = 30;       // 0-100
+  int16_t lastStation = 0;   // reprise au démarrage / par la touche lecture
   std::vector<Station> stations;
+  std::vector<Podcast> podcasts;
 };
 
 extern AppConfig config;
+// Protège `config` : l'interface web, le lecteur audio et la boucle principale tournent dans des tâches différentes.
+extern std::recursive_mutex configMutex;
 
 namespace Config {
 void begin();           // monte LittleFS et charge /config.json

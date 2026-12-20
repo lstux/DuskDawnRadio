@@ -18,6 +18,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  tests:
+    name: Tests sur PC (analyseur RSS)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C test/native test
+
   build:
     name: Compilation et site
     runs-on: ubuntu-latest
@@ -51,7 +58,7 @@ jobs:
   deploy:
     name: Déploiement GitHub Pages
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [tests, build]
     runs-on: ubuntu-latest
     permissions:
       pages: write

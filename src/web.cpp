@@ -8,6 +8,8 @@
 #include "config.h"
 #include "light.h"
 #include "net.h"
+#include "player.h"
+#include "podcasts.h"
 #include "version.h"
 #include "web_ui.h"
 
@@ -57,6 +59,22 @@ static void handleStatus(AsyncWebServerRequest *req) {
   light["color"] = hex;
   light["level"] = Light::level();
 
+  Player::Status ps = Player::status();
+  JsonObject pl = doc["player"].to<JsonObject>();
+  pl["source"] = Player::sourceName(ps.source);
+  pl["active"] = ps.active;
+  pl["running"] = ps.running;
+  pl["paused"] = ps.paused;
+  pl["station"] = ps.station;
+  pl["title"] = ps.title;
+  pl["streamTitle"] = ps.streamTitle;
+  pl["error"] = ps.error;
+  pl["bitrate"] = ps.bitrate;
+  pl["codec"] = ps.codec;
+  pl["position"] = ps.position;
+  pl["duration"] = ps.duration;
+  pl["volume"] = ps.volume;
+
   JsonObject sys = doc["system"].to<JsonObject>();
   sys["uptime"] = millis() / 1000;
   sys["heap"] = ESP.getFreeHeap();
@@ -86,6 +104,13 @@ static void handleScan(AsyncWebServerRequest *req) {
   sendJson(req, doc);
 }
 
+// Requête POST en JSON sur une URL exacte (sans exact, "/api/wifi" capterait aussi "/api/wifi/forget").
+static void postJson(const char *uri, ArJsonRequestHandlerFunction fn) {
+  auto *h = new AsyncCallbackJsonWebHandler(AsyncURIMatcher::exact(uri), fn);
+  h->setMethod(HTTP_POST);
+  server.addHandler(h);
+}
+
 static uint32_t parseColor(const char *s) {
   if (!s) return 0;
   if (*s == '#') s++;
@@ -97,24 +122,24 @@ void begin() {
     req->send(200, "text/html; charset=utf-8", INDEX_HTML);
   });
 
-  server.on("/api/status", HTTP_GET, handleStatus);
-  server.on("/api/wifi/scan", HTTP_GET, handleScan);
+  server.on(AsyncURIMatcher::exact("/api/status"), HTTP_GET, handleStatus);
+  server.on(AsyncURIMatcher::exact("/api/wifi/scan"), HTTP_GET, handleScan);
 
-  server.on("/api/config", HTTP_GET, [](AsyncWebServerRequest *req) {
+  server.on(AsyncURIMatcher::exact("/api/config"), HTTP_GET, [](AsyncWebServerRequest *req) {
     JsonDocument doc;
     Config::toJson(doc, false);
     sendJson(req, doc);
   });
 
-  server.addHandler(new AsyncCallbackJsonWebHandler("/api/config", [](AsyncWebServerRequest *req, JsonVariant &json) {
+  postJson("/api/config", [](AsyncWebServerRequest *req, JsonVariant &json) {
     bool reboot = Config::fromJson(json);
     Config::save();
     Clock::applyTimezone();
     if (reboot) scheduleReboot();
     sendOk(req, reboot);
-  }));
+  });
 
-  server.addHandler(new AsyncCallbackJsonWebHandler("/api/wifi", [](AsyncWebServerRequest *req, JsonVariant &json) {
+  postJson("/api/wifi", [](AsyncWebServerRequest *req, JsonVariant &json) {
     String ssid = json["ssid"] | "";
     if (!ssid.length()) {
       req->send(400, "application/json", "{\"error\":\"ssid manquant\"}");
@@ -125,18 +150,58 @@ void begin() {
     Config::save();
     scheduleReboot();
     sendOk(req, true);
-  }));
+  });
 
-  server.addHandler(new AsyncCallbackJsonWebHandler("/api/light", [](AsyncWebServerRequest *req, JsonVariant &json) {
+  postJson("/api/light", [](AsyncWebServerRequest *req, JsonVariant &json) {
     bool on = json["on"] | Light::isOn();
     uint32_t color = json["color"].is<const char *>() ? parseColor(json["color"]) : Light::color();
     uint8_t level = json["level"] | Light::level();
     Light::setLamp(on, color, level);
     sendOk(req);
-  }));
+  });
+
+  // Lecteur : {"action": "station", "index": 2} | "stop" | "pause" | "next" | "prev"
+  //           | "volume" (value 0-100) | "seek" (value en secondes, +/-) | "url" (url, title)
+  postJson("/api/player", [](AsyncWebServerRequest *req, JsonVariant &json) {
+    String action = json["action"] | "";
+    if (action == "station") Player::playStation(json["index"] | 0);
+    else if (action == "stop") Player::stop();
+    else if (action == "pause") Player::togglePause();
+    else if (action == "toggle") Player::togglePlay();
+    else if (action == "next") Player::nextStation();
+    else if (action == "prev") Player::prevStation();
+    else if (action == "volume") Player::setVolume(json["value"] | 30);
+    else if (action == "seek") Player::seek(json["value"] | 0);
+    else if (action == "url" && json["url"].is<const char *>())
+      Player::playUrl(json["url"].as<String>(), json["title"] | "", Player::Source::Radio);
+    else {
+      req->send(400, "application/json", "{\"error\":\"action inconnue\"}");
+      return;
+    }
+    req->send(200, "application/json", "{\"ok\":true}");
+  });
+
+  // Épisodes d'un podcast : /api/podcast?i=0[&refresh=1] ; répondre "loading" puis redemander.
+  server.on(AsyncURIMatcher::exact("/api/podcast"), HTTP_GET, [](AsyncWebServerRequest *req) {
+    int i = req->hasParam("i") ? req->getParam("i")->value().toInt() : -1;
+    Podcasts::request(i, req->hasParam("refresh"));
+    JsonDocument doc;
+    Podcasts::toJson(i, doc);
+    sendJson(req, doc);
+  });
+
+  postJson("/api/podcast/play", [](AsyncWebServerRequest *req, JsonVariant &json) {
+    Podcasts::Episode ep;
+    if (!Podcasts::episode(json["i"] | -1, json["ep"] | -1, ep)) {
+      req->send(404, "application/json", "{\"error\":\"épisode introuvable, recharge la liste\"}");
+      return;
+    }
+    Player::playUrl(ep.url, ep.title, Player::Source::Podcast);
+    req->send(200, "application/json", "{\"ok\":true}");
+  });
 
   // Réglage de l'heure depuis le navigateur (utile en point d'accès, sans Internet).
-  server.addHandler(new AsyncCallbackJsonWebHandler("/api/time", [](AsyncWebServerRequest *req, JsonVariant &json) {
+  postJson("/api/time", [](AsyncWebServerRequest *req, JsonVariant &json) {
     uint32_t epoch = json["epoch"] | 0;
     if (epoch < 1700000000) {
       req->send(400, "application/json", "{\"error\":\"heure invalide\"}");
@@ -144,14 +209,14 @@ void begin() {
     }
     Clock::setUtc(epoch);
     sendOk(req);
-  }));
+  });
 
-  server.on("/api/reboot", HTTP_POST, [](AsyncWebServerRequest *req) {
+  server.on(AsyncURIMatcher::exact("/api/reboot"), HTTP_POST, [](AsyncWebServerRequest *req) {
     scheduleReboot();
     sendOk(req, true);
   });
 
-  server.on("/api/wifi/forget", HTTP_POST, [](AsyncWebServerRequest *req) {
+  server.on(AsyncURIMatcher::exact("/api/wifi/forget"), HTTP_POST, [](AsyncWebServerRequest *req) {
     config.wifiSsid = "";
     config.wifiPass = "";
     Config::save();

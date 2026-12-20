@@ -3,6 +3,7 @@
 #include <LittleFS.h>
 
 AppConfig config;
+std::recursive_mutex configMutex;
 
 static const char *CONFIG_PATH = "/config.json";
 
@@ -20,6 +21,7 @@ void loadDefaults() {
 }
 
 void toJson(JsonDocument &doc, bool withSecrets) {
+  std::lock_guard<std::recursive_mutex> lock(configMutex);
   doc["hostname"] = config.hostname;
   doc["wifiSsid"] = config.wifiSsid;
   doc["tz"] = config.tz;
@@ -27,6 +29,7 @@ void toJson(JsonDocument &doc, bool withSecrets) {
   doc["ledCount"] = config.ledCount;
   doc["ledBrightness"] = config.ledBrightness;
   doc["volume"] = config.volume;
+  doc["lastStation"] = config.lastStation;
   if (withSecrets) {
     doc["wifiPass"] = config.wifiPass;
     doc["apPass"] = config.apPass;
@@ -39,9 +42,16 @@ void toJson(JsonDocument &doc, bool withSecrets) {
     o["name"] = s.name;
     o["url"] = s.url;
   }
+  JsonArray pc = doc["podcasts"].to<JsonArray>();
+  for (const auto &p : config.podcasts) {
+    JsonObject o = pc.add<JsonObject>();
+    o["name"] = p.name;
+    o["url"] = p.url;
+  }
 }
 
 bool fromJson(JsonVariantConst obj) {
+  std::lock_guard<std::recursive_mutex> lock(configMutex);
   bool reboot = false;
   auto setStr = [&](const char *key, String &field, bool needsReboot) {
     if (obj[key].is<const char *>()) {
@@ -68,6 +78,7 @@ bool fromJson(JsonVariantConst obj) {
   }
   if (obj["ledBrightness"].is<int>()) config.ledBrightness = constrain(obj["ledBrightness"].as<int>(), 1, 255);
   if (obj["volume"].is<int>()) config.volume = constrain(obj["volume"].as<int>(), 0, 100);
+  if (obj["lastStation"].is<int>()) config.lastStation = max(0, obj["lastStation"].as<int>());
 
   if (obj["stations"].is<JsonArrayConst>()) {
     config.stations.clear();
@@ -77,10 +88,19 @@ bool fromJson(JsonVariantConst obj) {
       if (url.length()) config.stations.push_back({name.length() ? name : url, url});
     }
   }
+  if (obj["podcasts"].is<JsonArrayConst>()) {
+    config.podcasts.clear();
+    for (JsonObjectConst p : obj["podcasts"].as<JsonArrayConst>()) {
+      String name = p["name"] | "";
+      String url = p["url"] | "";
+      if (url.length()) config.podcasts.push_back({name.length() ? name : url, url});
+    }
+  }
   return reboot;
 }
 
 bool save() {
+  std::lock_guard<std::recursive_mutex> lock(configMutex);
   JsonDocument doc;
   toJson(doc, true);
   File f = LittleFS.open(CONFIG_PATH, "w");

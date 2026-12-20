@@ -10,9 +10,10 @@ webradios, podcasts, enceinte Bluetooth, réveil avec aurore et crépuscule sur 
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | Configuration, WiFi (point d'accès + portail captif), interface web, heure NTP + DS3231, lampe LEDs, touches | **fait (v0.1.0)** |
-| 2 | Webradios et mode Bluetooth | à faire |
+| 2 | Webradios | **fait (v0.2.0)** |
+| 2b | Mode enceinte Bluetooth | à faire |
 | 3 | Réveil, aurore et crépuscule | à faire |
-| 4 | Podcasts (flux RSS) | à faire |
+| 4 | Podcasts (flux RSS) | **fait (v0.2.0)** |
 | 5 | Écran OLED | à faire |
 
 ## Matériel et câblage
@@ -63,16 +64,25 @@ Si le flash échoue, maintiens BOOT, appuie sur RST, puis relâche BOOT.
 
 Si le WiFi enregistré est injoignable pendant 20 s, le point d'accès se rouvre, et la carte retente le WiFi toutes les minutes tant que personne n'y est connecté.
 
-## Touches (étape 1)
+## Touches
 
-| Touche | Appui court | Appui très long (8 s) |
-|---|---|---|
-| KEY1 | — | oublie le WiFi et rouvre le point d'accès |
-| KEY2 | allume / éteint la lampe | |
-| KEY3 | lampe moins forte | |
-| KEY6 | lampe plus forte | |
+| Touche | Appui court | Appui long (0,8 s) | Appui très long (8 s) |
+|---|---|---|---|
+| KEY1 | allume / éteint la lampe | | oublie le WiFi et rouvre le point d'accès |
+| KEY2 | lecture / arrêt (reprend la dernière station) | pause | |
+| KEY3 | volume - | station précédente | |
+| KEY6 | volume + | station suivante | |
 
-Les touches seront réaffectées aux étapes suivantes (mode, lecture/pause, snooze, volume).
+## Webradios et podcasts
+
+- Onglet **Radios** : lecteur (lecture, pause, stations précédente / suivante, volume) et liste des favoris, modifiable.
+  Cinq stations Radio France sont proposées par défaut (flux Icecast MP3). Les flux MP3, AAC, FLAC, Opus, Vorbis et HLS (m3u8) sont acceptés.
+- Une radio coupée est reconnectée toute seule (5 s, 10 s, 20 s… jusqu'à 2 min entre deux essais).
+- Onglet **Podcasts** : ajoute l'adresse du flux RSS d'une émission, puis choisis un épisode parmi les 30 derniers.
+  Pendant un épisode : position, et boutons -30 s / +30 s.
+- Le volume et la dernière station sont mémorisés.
+- L'ampli des haut-parleurs ne s'allume que pendant la lecture, et reste coupé si un casque est branché
+  (si c'est l'inverse sur ta carte, change `HEADPHONE_ACTIVE_LOW` dans `src/player.cpp`).
 
 ## Heure
 
@@ -90,6 +100,9 @@ Les touches seront réaffectées aux étapes suivantes (mode, lecture/pause, sno
 | POST | `/api/wifi` | `{"ssid": "...", "pass": "..."}` puis redémarrage |
 | POST | `/api/wifi/forget` | efface le WiFi |
 | POST | `/api/light` | `{"on": true, "color": "#ff9329", "level": 160}` |
+| POST | `/api/player` | `{"action": "station", "index": 0}`, ou `toggle`, `stop`, `pause`, `next`, `prev`, `volume` / `seek` avec `value`, `url` avec `url` et `title` |
+| GET | `/api/podcast?i=0` | épisodes du podcast n° 0 (`state` = `loading` : redemander ; `&refresh=1` pour relire le flux) |
+| POST | `/api/podcast/play` | `{"i": 0, "ep": 3}` |
 | POST | `/api/time` | `{"epoch": 1766247970}` (UTC) |
 | POST | `/api/reboot` | redémarre |
 
@@ -105,9 +118,13 @@ src/config.*       configuration JSON (LittleFS)
 src/net.*          WiFi, point d'accès, portail captif, mDNS
 src/clock.*        NTP + DS3231
 src/light.*        bandeau WS2812B
+src/codec.*        codec ES8388 (I2C interne)
+src/player.*       lecteur audio (ESP32-audioI2S, tâche dédiée)
+src/podcasts.*     flux RSS des podcasts
 src/keys.*         touches (anti-rebond, appuis courts / longs)
 src/web.*          serveur web et API
 src/web_ui.h       page web embarquée
 site/              page de flash GitHub Pages
 tools/build_site.sh  assemble le site (_site/) après pio run
+test/native/       tests sur PC (make -C test/native)
 ```
