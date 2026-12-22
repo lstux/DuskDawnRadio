@@ -6,7 +6,10 @@
 
 namespace Codec {
 
-static const uint8_t ADDR = 0x10;
+// Adresse 0x10 (broche CE à la masse) ou 0x11 ; selon les séries de cartes, le codec est sur l'I2C
+// interne (IO33/IO32) ou sur IO23/IO18, partagé avec notre I2C externe (Wire1).
+static uint8_t addr = 0x10;
+static TwoWire *bus = &Wire;
 static bool found = false;
 
 // Registres utilisés
@@ -19,17 +22,41 @@ enum : uint8_t {
 };
 
 static bool wr(uint8_t reg, uint8_t val) {
-  Wire.beginTransmission(ADDR);
-  Wire.write(reg);
-  Wire.write(val);
-  return Wire.endTransmission() == 0;
+  bus->beginTransmission(addr);
+  bus->write(reg);
+  bus->write(val);
+  return bus->endTransmission() == 0;
 }
 
 bool begin() {
   Wire.begin(PIN_CODEC_SDA, PIN_CODEC_SCL, 400000);
-  Wire.beginTransmission(ADDR);
-  if (Wire.endTransmission() != 0) {
-    log_e("ES8388 absent sur l'I2C interne");
+  auto probe = [](TwoWire *w, uint8_t a) {
+    w->beginTransmission(a);
+    return w->endTransmission() == 0;
+  };
+  // Wire1 (IO23/IO18) est démarré avant nous dans setup().
+  struct { TwoWire *w; uint8_t a; const char *name; } tries[] = {
+      {&Wire, 0x10, "I2C interne IO33/IO32"}, {&Wire, 0x11, "I2C interne IO33/IO32"},
+      {&Wire1, 0x10, "I2C IO23/IO18"}, {&Wire1, 0x11, "I2C IO23/IO18"}};
+  bool seen = false;
+  for (auto &t : tries) {
+    if (probe(t.w, t.a)) {
+      bus = t.w;
+      addr = t.a;
+      seen = true;
+      log_i("ES8388 trouvé en 0x%02x sur %s", t.a, t.name);
+      break;
+    }
+  }
+  if (!seen) {
+    // Inventaire des deux bus pour le diagnostic (autre codec, autres broches...).
+    String a, b;
+    for (uint8_t i = 0x08; i < 0x78; i++) {
+      if (probe(&Wire, i)) a += String(" 0x") + String(i, HEX);
+      if (probe(&Wire1, i)) b += String(" 0x") + String(i, HEX);
+    }
+    log_e("ES8388 introuvable : pas de son. Bus IO33/IO32 :%s ; bus IO23/IO18 :%s", a.length() ? a.c_str() : " rien",
+          b.length() ? b.c_str() : " rien");
     return false;
   }
   bool ok = true;

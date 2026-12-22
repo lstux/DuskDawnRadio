@@ -3,6 +3,7 @@
 #ifndef PODCASTS_NO_NETWORK
 #include <HTTPClient.h>
 #include <NetworkClientSecure.h>
+#include <esp_heap_caps.h>
 #include <WiFi.h>
 
 #include <mutex>
@@ -229,9 +230,20 @@ static void fetchTask(void *arg) {
     } else {
       int code = http.GET();
       if (code != HTTP_CODE_OK) {
-        err = code == HTTPC_ERROR_CONNECTION_REFUSED ? String("Serveur injoignable (DNS ou réseau)")
-              : code < 0                         ? HTTPClient::errorToString(code)
-                                                 : "HTTP " + String(code);
+        char tlsErr[100] = "";
+        int tls = client.lastError(tlsErr, sizeof(tlsErr));
+        if (tls == -0x7F00) {  // MBEDTLS_ERR_SSL_ALLOC_FAILED
+          err = "Mémoire insuffisante pour la connexion sécurisée";
+        } else if (tls != 0) {
+          err = String("Connexion sécurisée refusée (") + tlsErr + ")";
+        } else {
+          err = code == HTTPC_ERROR_CONNECTION_REFUSED ? String("Serveur injoignable (DNS ou réseau)")
+                : code < 0                         ? HTTPClient::errorToString(code)
+                                                   : "HTTP " + String(code);
+        }
+        if (code < 0)
+          log_w("RAM interne libre %u octets (plus gros bloc %u), PSRAM libre %u", heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
       } else {
         WiFiClient *s = http.getStreamPtr();
         uint8_t buf[512];

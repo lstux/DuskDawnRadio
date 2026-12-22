@@ -196,6 +196,7 @@ src/web.*          serveur web et API
 src/web_ui.h       page web embarquée
 src/logbuf.*       tampon du journal (copie de la sortie série)
 src/ota.*          mise à jour : téléchargement / envoi vers la carte SD
+src/tlsmem.*       tampons HTTPS (mbedTLS) en PSRAM
 updater/           programme de mise à jour (partition factory)
 partitions.csv     table des partitions
 site/              page de flash GitHub Pages
