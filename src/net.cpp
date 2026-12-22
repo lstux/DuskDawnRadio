@@ -17,6 +17,23 @@ static uint32_t lastRetry = 0;
 
 static const uint32_t CONNECT_TIMEOUT_MS = 20000;
 static const uint32_t RETRY_PERIOD_MS = 60000;  // en mode AP, on retente le WiFi enregistré
+static uint32_t lastDnsCheck = 0;
+
+// Les serveurs DNS de lwIP sont communs à toutes les interfaces : ouvrir puis fermer le point
+// d'accès (ou changer de mode WiFi) peut effacer ceux reçus par DHCP. La résolution échoue alors
+// partout (erreur 202 = EAI_FAIL, affichée « -54 »). On vérifie et on complète si besoin.
+static void ensureDns() {
+  IPAddress dns0 = WiFi.STA.dnsIP(0);
+  IPAddress apIp = WiFi.softAPIP();
+  bool bad0 = dns0 == IPAddress((uint32_t)0) || dns0 == IPAddress(192, 168, 4, 1) || (dnsRunning && dns0 == apIp);
+  if (bad0) {
+    IPAddress gw = WiFi.gatewayIP();
+    IPAddress fix = gw != IPAddress((uint32_t)0) ? gw : IPAddress(1, 1, 1, 1);
+    WiFi.STA.dnsIP(0, fix);
+    log_w("DNS principal invalide (%s), remplacé par %s", dns0.toString().c_str(), fix.toString().c_str());
+  }
+  if (WiFi.STA.dnsIP(1) == IPAddress((uint32_t)0)) WiFi.STA.dnsIP(1, IPAddress(1, 1, 1, 1));  // secours
+}
 
 static void startAp() {
   if (dnsRunning) return;
@@ -73,8 +90,17 @@ void loop() {
     stopAp();
     MDNS.end();
     if (MDNS.begin(config.hostname.c_str())) MDNS.addService("http", "tcp", 80);
-    log_i("Connecté, IP %s, http://%s.local", WiFi.localIP().toString().c_str(), config.hostname.c_str());
+    ensureDns();
+    lastDnsCheck = millis();
+    log_i("Connecté, IP %s, passerelle %s, DNS %s / %s, http://%s.local", WiFi.localIP().toString().c_str(),
+          WiFi.gatewayIP().toString().c_str(), WiFi.STA.dnsIP(0).toString().c_str(), WiFi.STA.dnsIP(1).toString().c_str(),
+          config.hostname.c_str());
     return;
+  }
+
+  if (connected && millis() - lastDnsCheck > 30000) {
+    lastDnsCheck = millis();
+    ensureDns();
   }
 
   if (currentMode == Mode::Connecting && millis() - connectStart > CONNECT_TIMEOUT_MS) {

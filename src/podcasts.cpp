@@ -229,7 +229,9 @@ static void fetchTask(void *arg) {
     } else {
       int code = http.GET();
       if (code != HTTP_CODE_OK) {
-        err = code < 0 ? HTTPClient::errorToString(code) : "HTTP " + String(code);
+        err = code == HTTPC_ERROR_CONNECTION_REFUSED ? String("Serveur injoignable (DNS ou réseau)")
+              : code < 0                         ? HTTPClient::errorToString(code)
+                                                 : "HTTP " + String(code);
       } else {
         WiFiClient *s = http.getStreamPtr();
         uint8_t buf[512];
@@ -281,10 +283,13 @@ void request(const String &url, bool force) {
   if (task) return;  // un seul téléchargement à la fois
   bool fresh = cachedUrl == url && state == State::Ok && millis() - fetchedAt < CACHE_MS;
   if (fresh && !force) return;
+  // Après un échec, on attend 30 s avant de réessayer le même flux (sauf « Actualiser »).
+  if (!force && cachedUrl == url && state == State::Error && millis() - fetchedAt < 30000) return;
   cachedUrl = url;
   if (WiFi.status() != WL_CONNECTED) {
     state = State::Error;
     error = "Pas de connexion WiFi";
+    fetchedAt = millis();
     return;
   }
   state = State::Loading;

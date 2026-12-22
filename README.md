@@ -86,9 +86,9 @@ Collection par défaut (`src/defaults.cpp`) :
 
 | Profil | Radios | Podcasts |
 |---|---|---|
-| Eric | FIP Électro, FIP Reggae, FIP Groove, Ganorium (trance), Radio Nova, franceinfo, France Culture, ici Isère | La Science CQFD, La Terre au carré, Sciences chrono, Le Cours de l'histoire, Very Good Trip |
-| Compagne | Radio Nova, ici Chanson française, Chante France, FIP, FIP Pop, France Inter, ici Isère | Grand bien vous fasse !, Le Cours de l'histoire, Very Good Trip |
-| Fils | FIP, France Inter | Bestioles, Les aventures du professeur Caillou, Les Odyssées, Les P'tits Bateaux, Salut l'info ! |
+| profil-1 | FIP Électro, FIP Reggae, FIP Groove, Ganorium (trance), Radio Nova, franceinfo, France Culture, ici Isère | La Science CQFD, La Terre au carré, Sciences chrono, Le Cours de l'histoire, Very Good Trip |
+| profil-2 | Radio Nova, ici Chanson française, Chante France, FIP, FIP Pop, France Inter, ici Isère | Grand bien vous fasse !, Le Cours de l'histoire, Very Good Trip |
+| profil-3 | FIP, France Inter | Bestioles, Les aventures du professeur Caillou, Les Odyssées, Les P'tits Bateaux, Salut l'info ! |
 
 Chaque profil a un réveil d'exemple, désactivé, prêt à régler.
 

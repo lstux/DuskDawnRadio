@@ -1,4 +1,5 @@
-// Collection par défaut : un profil par membre de la famille. Tout reste modifiable dans l'interface web.
+// Collection par défaut : un profil par membre de la famille (profil-1 : électro/dub, sciences ;
+// profil-2 : chanson française, Nova, culture ; profil-3 : podcasts pour enfants). Tout reste modifiable dans l'interface web.
 // Flux Radio France : icecast.radiofrance.fr (MP3 128 kb/s). Podcasts : flux RSS publics de Radio France.
 #include "config.h"
 
@@ -22,7 +23,7 @@ void defaultProfiles(std::vector<Profile> &out) {
   out.clear();
 
   Profile eric;
-  eric.name = "Eric";
+  eric.name = "profil-1";
   eric.stations = {
       {"FIP Électro", "http://icecast.radiofrance.fr/fipelectro-midfi.mp3"},
       {"FIP Reggae (dub, ragga)", "http://icecast.radiofrance.fr/fipreggae-midfi.mp3"},
@@ -44,7 +45,7 @@ void defaultProfiles(std::vector<Profile> &out) {
   out.push_back(eric);
 
   Profile elle;
-  elle.name = "Compagne";
+  elle.name = "profil-2";
   elle.stations = {
       {"Radio Nova", "http://novazz.ice.infomaniak.ch/novazz-128.mp3"},
       {"ici Chanson française", "https://icecast.radiofrance.fr/fbchansonfrancaise-hifi.aac"},
@@ -63,7 +64,7 @@ void defaultProfiles(std::vector<Profile> &out) {
   out.push_back(elle);
 
   Profile fils;
-  fils.name = "Fils";
+  fils.name = "profil-3";
   fils.stations = {
       {"FIP", "http://icecast.radiofrance.fr/fip-midfi.mp3"},
       {"France Inter", "http://icecast.radiofrance.fr/franceinter-midfi.mp3"},
