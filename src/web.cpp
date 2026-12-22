@@ -2,12 +2,15 @@
 
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
+#include <LittleFS.h>
 #include <WiFi.h>
+#include <esp_ota_ops.h>
 
 #include "alarm.h"
 #include "clock.h"
 #include "config.h"
 #include "light.h"
+#include "logbuf.h"
 #include "net.h"
 #include "player.h"
 #include "podcasts.h"
@@ -127,6 +130,57 @@ void begin() {
   });
 
   server.on(AsyncURIMatcher::exact("/api/status"), HTTP_GET, handleStatus);
+
+  // Journal : /api/log?since=N renvoie le texte écrit depuis la position N.
+  server.on(AsyncURIMatcher::exact("/api/log"), HTTP_GET, [](AsyncWebServerRequest *req) {
+    uint32_t since = req->hasParam("since") ? strtoul(req->getParam("since")->value().c_str(), nullptr, 10) : 0;
+    String text;
+    bool truncated;
+    uint32_t pos = LogBuf::read(since, text, truncated);
+    JsonDocument doc;
+    doc["pos"] = pos;
+    doc["truncated"] = truncated;
+    doc["text"] = text;
+    sendJson(req, doc);
+  });
+
+  // État détaillé de la carte, pour le diagnostic.
+  server.on(AsyncURIMatcher::exact("/api/sysinfo"), HTTP_GET, [](AsyncWebServerRequest *req) {
+    JsonDocument doc;
+    doc["version"] = FIRMWARE_VERSION;
+    doc["build"] = __DATE__ " " __TIME__;
+    doc["resetReason"] = LogBuf::resetReason();
+    doc["uptime"] = millis() / 1000;
+    doc["chip"] = String(ESP.getChipModel()) + " rev " + ESP.getChipRevision() + ", " + ESP.getCpuFreqMHz() + " MHz";
+    doc["sdk"] = ESP.getSdkVersion();
+    doc["flashSize"] = ESP.getFlashChipSize();
+    doc["sketchSize"] = ESP.getSketchSize();
+    doc["sketchSpace"] = ESP.getFreeSketchSpace() + ESP.getSketchSize();
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    if (run) doc["partition"] = run->label;
+    doc["heapFree"] = ESP.getFreeHeap();
+    doc["heapMin"] = ESP.getMinFreeHeap();
+    doc["heapMaxBlock"] = ESP.getMaxAllocHeap();
+    doc["psramSize"] = ESP.getPsramSize();
+    doc["psramFree"] = ESP.getFreePsram();
+    doc["psramMin"] = ESP.getMinFreePsram();
+    doc["fsUsed"] = LittleFS.usedBytes();
+    doc["fsTotal"] = LittleFS.totalBytes();
+    JsonObject w = doc["wifi"].to<JsonObject>();
+    w["status"] = (int)WiFi.status();
+    w["mode"] = (int)WiFi.getMode();
+    w["ssid"] = WiFi.SSID();
+    w["bssid"] = WiFi.BSSIDstr();
+    w["channel"] = WiFi.channel();
+    w["rssi"] = WiFi.RSSI();
+    w["ip"] = WiFi.localIP().toString();
+    w["gateway"] = WiFi.gatewayIP().toString();
+    w["dns0"] = WiFi.STA.dnsIP(0).toString();
+    w["dns1"] = WiFi.STA.dnsIP(1).toString();
+    w["mac"] = WiFi.macAddress();
+    w["hostname"] = WiFi.getHostname();
+    sendJson(req, doc);
+  });
   server.on(AsyncURIMatcher::exact("/api/wifi/scan"), HTTP_GET, handleScan);
 
   server.on(AsyncURIMatcher::exact("/api/config"), HTTP_GET, [](AsyncWebServerRequest *req) {

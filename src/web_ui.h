@@ -36,7 +36,7 @@ td:first-child{color:var(--mut);width:45%}.ok{color:var(--ok)}.bad{color:var(--b
 <button class="b" onclick="alarm('stop')">Arrêter</button></div></div></div>
 <nav>
 <button data-t="etat" class="on">État</button><button data-t="rev">Réveil</button><button data-t="lum">Lumière</button>
-<button data-t="radio">Radios</button><button data-t="pod">Podcasts</button><button data-t="wifi">WiFi</button><button data-t="regl">Réglages</button>
+<button data-t="radio">Radios</button><button data-t="pod">Podcasts</button><button data-t="wifi">WiFi</button><button data-t="log">Journal</button><button data-t="regl">Réglages</button>
 </nav>
 <main>
 <section id="etat" class="on"><div class="card"><h2>État</h2><table id="stat"></table>
@@ -91,6 +91,15 @@ td:first-child{color:var(--mut);width:45%}.ok{color:var(--ok)}.bad{color:var(--b
 <button class="b" onclick="saveWifi()">Se connecter</button>
 <button class="b s" onclick="if(confirm('Oublier le WiFi ?'))post('/api/wifi/forget',{})">Oublier le WiFi</button></div></section>
 
+<section id="log"><div class="card"><h2>Journal de la carte</h2>
+<div class="row" style="flex-wrap:wrap"><button class="b s" id="lpause" onclick="logPause()">⏸ Pause</button>
+<button class="b s" onclick="navigator.clipboard.writeText(logTxt).then(()=>toast('Journal copié'))">Copier</button>
+<button class="b s" onclick="logDl()">Télécharger</button><button class="b s" onclick="logTxt='';$('logbox').textContent=''">Effacer l'affichage</button></div>
+<label><input type="checkbox" id="lerr"> Seulement les avertissements et erreurs</label>
+<pre id="logbox" style="height:55vh;overflow:auto;background:#0b0c0e;padding:8px;border-radius:6px;font-size:11px;white-space:pre-wrap;word-break:break-all;margin-top:8px"></pre></div>
+<div class="card"><h2>État détaillé</h2><table id="sysinfo"></table><button class="b s" onclick="sysinfo()">Actualiser</button>
+<button class="b s" onclick="copySys()">Copier l'état</button></div></section>
+
 <section id="regl"><div class="card"><h2>Profils (<span id="pcount"></span>)</h2>
 <p class="mut">Chaque profil a ses radios, ses podcasts et ses réveils. Tous les réveils de tous les profils sonnent ; le profil choisi en haut sert aux touches de la carte.</p>
 <label>Nom du profil affiché</label><div class="row"><input id="pname"><button class="b s" style="margin:0" onclick="renameProfile()">Renommer</button></div>
@@ -116,7 +125,7 @@ function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';cle
 async function post(u,d,quiet){try{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
 const j=await r.json();if(!r.ok)throw j.error||r.status;if(!quiet||j.reboot)toast(j.reboot?'Enregistré, redémarrage…':'Enregistré');return j}catch(e){toast('Erreur : '+e)}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
-document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));b.classList.add('on');$(b.dataset.t).classList.add('on');if(b.dataset.t=='pod')loadPod(false)});
+document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));b.classList.add('on');$(b.dataset.t).classList.add('on');if(b.dataset.t=='pod')loadPod(false);if(b.dataset.t=='log'){sysinfo();logPoll()}});
 function row(k,v){return `<tr><td>${k}</td><td>${v}</td></tr>`}
 function yes(b,t,f){return b?`<span class="ok">${t}</span>`:`<span class="bad">${f}</span>`}
 function dur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+' j ':'')+h+' h '+m+' min'}
@@ -213,6 +222,24 @@ $('pname').value=prof().name;$('pcount').textContent=cfg.profiles.length}
 function renameProfile(){if($('pname').value)post('/api/config',{profile:P(),name:$('pname').value}).then(loadCfg)}
 function addProfile(){const n=prompt('Nom du nouveau profil ?');if(n)post('/api/config',{addProfile:n}).then(loadCfg)}
 function delProfile(){if(cfg.profiles.length<2)return toast('Il faut garder au moins un profil');if(confirm('Supprimer le profil '+prof().name+' (radios, podcasts et réveils) ?'))post('/api/config',{deleteProfile:P()}).then(loadCfg)}
+let logPos=0,logTxt='',logPaused=false,logTimer,sys={};
+const ANSI=/\x1b\[[0-9;]*m/g;
+function logShow(){const f=$('lerr').checked?logTxt.split('\n').filter(l=>/\]\[[WE]\]|\bE \(|\bW \(/.test(l)).join('\n'):logTxt;const b=$('logbox');const atEnd=b.scrollTop+b.clientHeight>=b.scrollHeight-20;b.textContent=f;if(atEnd)b.scrollTop=b.scrollHeight}
+async function logPoll(){clearTimeout(logTimer);if(!logPaused&&$('log').classList.contains('on')){try{const j=await (await fetch('/api/log?since='+logPos)).json();
+if(j.pos<logPos)logTxt+='\n----- redémarrage -----\n';if(j.truncated&&logPos)logTxt+='\n[…]\n';if(j.text){logTxt=(logTxt+j.text.replace(ANSI,'')).slice(-200000);logShow()}logPos=j.pos}catch(e){}}
+logTimer=setTimeout(logPoll,1500)}
+function logPause(){logPaused=!logPaused;$('lpause').textContent=logPaused?'▶ Reprendre':'⏸ Pause';if(!logPaused)logPoll()}
+$('lerr').onchange=logShow;
+function logDl(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([logTxt],{type:'text/plain'}));a.download='duskdawnradio-'+new Date().toISOString().slice(0,19)+'.log';a.click()}
+function ko(b){return Math.round(b/1024)+' ko'}
+async function sysinfo(){try{sys=await (await fetch('/api/sysinfo')).json();const w=sys.wifi;
+$('sysinfo').innerHTML=row('Version',esc(sys.version)+' ('+esc(sys.build)+')')+row('Dernier démarrage',esc(sys.resetReason))+row('Allumée depuis',dur(sys.uptime))+
+row('Puce',esc(sys.chip))+row('Flash',(sys.flashSize>>20)+' Mo, firmware '+ko(sys.sketchSize)+' / '+ko(sys.sketchSpace)+(sys.partition?' ('+esc(sys.partition)+')':''))+
+row('RAM interne',ko(sys.heapFree)+' libres, minimum '+ko(sys.heapMin)+', plus gros bloc '+ko(sys.heapMaxBlock))+
+row('PSRAM',ko(sys.psramFree)+' libres sur '+ko(sys.psramSize)+', minimum '+ko(sys.psramMin))+row('Stockage',ko(sys.fsUsed)+' / '+ko(sys.fsTotal))+
+row('WiFi',esc(w.ssid)+' canal '+w.channel+', '+w.rssi+' dBm')+row('IP / passerelle',esc(w.ip)+' / '+esc(w.gateway))+row('DNS',esc(w.dns0)+' / '+esc(w.dns1))+
+row('MAC / nom',esc(w.mac)+' / '+esc(w.hostname))+row('SDK',esc(sys.sdk))}catch(e){}}
+function copySys(){navigator.clipboard.writeText(JSON.stringify(sys,null,1)).then(()=>toast('État copié'))}
 function saveSt(){const st=[...document.querySelectorAll('#stations .st')].map(d=>({name:d.children[0].value,url:d.children[1].value})).filter(s=>s.url);post('/api/config',{profile:P(),stations:st}).then(loadCfg)}
 function saveCfg(){const d={hostname:$('hostname').value,tz:$('tz').value,ntpServer:$('ntpServer').value,ledCount:+$('ledCount').value,ledBrightness:+$('ledBrightness').value};
 if($('apPass').value){if($('apPass').value.length<8)return toast('8 caractères minimum');d.apPass=$('apPass').value}

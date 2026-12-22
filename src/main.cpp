@@ -11,6 +11,7 @@
 #include "config.h"
 #include "keys.h"
 #include "light.h"
+#include "logbuf.h"
 #include "net.h"
 #include "pins.h"
 #include "player.h"
@@ -49,8 +50,10 @@ static void onKey(Keys::Id key, Keys::Event ev) {
 
 void setup() {
   Serial.begin(115200);
+  LogBuf::begin();
   delay(200);
-  log_i("Radio-réveil %s, PSRAM %s (%u octets)", FIRMWARE_VERSION, psramFound() ? "OK" : "absente", ESP.getPsramSize());
+  log_i("DuskDawnRadio %s, démarrage (%s), flash %u Mo, PSRAM %s (%u octets)", FIRMWARE_VERSION, LogBuf::resetReason(),
+        ESP.getFlashChipSize() >> 20, psramFound() ? "OK" : "absente", ESP.getPsramSize());
 
   Config::begin();
 
