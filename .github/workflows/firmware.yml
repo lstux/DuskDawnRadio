@@ -45,9 +45,8 @@ jobs:
       - name: Compilation (firmware et programme de mise à jour)
         run: |
           export PLATFORMIO_BUILD_FLAGS="-DFW_BUILD=\\\"${GITHUB_SHA::7}\\\""
-          pio run -e audiokit
-          unset PLATFORMIO_BUILD_FLAGS
-          pio run -e updater
+          # Une seule commande : PlatformIO vide .pio/build quand les options changent entre deux appels.
+          pio run -e audiokit -e updater
       - name: Site (page de flash + firmware)
         run: tools/build_site.sh
       - uses: actions/upload-artifact@v4
