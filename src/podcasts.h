@@ -35,6 +35,7 @@ class RssParser {
   void feed(char c);  // appelle pour chaque octet reçu
   bool full() const { return count >= MAX_EPISODES; }
   String channelTitle;
+  String channelImage;  // pochette : <itunes:image href> de préférence, sinon <image><url>
   Episode episodes[MAX_EPISODES];
   int count = 0;
 
@@ -47,6 +48,7 @@ class RssParser {
   String text;
   String capture;  // nom de l'élément dont on garde le texte
   bool inItem = false;
+  bool inImage = false;  // dans <image> au niveau du <channel>
   uint32_t win = 0;  // 3 derniers octets, pour repérer « ]]> » et « --> »
   Episode cur;
 };

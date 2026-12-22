@@ -7,11 +7,13 @@
 struct Station {
   String name;
   String url;
+  String icon;  // adresse d'une image (téléchargée par le navigateur, pas par la carte)
 };
 
 struct Podcast {
   String name;
   String url;  // flux RSS
+  String icon;  // pochette, remplie automatiquement depuis le flux si vide
 };
 
 // Un réveil. days : bit 0 = lundi ... bit 6 = dimanche ; 0 = une seule fois (se désactive après).

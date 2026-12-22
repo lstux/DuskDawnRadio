@@ -39,6 +39,7 @@ int main() {
 </channel></rss>)");
 
   CHECK(p.channelTitle == "Les P'tits Bouts & Cie");
+  CHECK(p.channelImage == "");
   CHECK(p.count == 2);
   CHECK(p.episodes[0].title == "Épisode 2 & fin");
   CHECK(p.episodes[0].url == "https://exemple.fr/ep2.mp3?a=1&b=2");
@@ -46,6 +47,17 @@ int main() {
   CHECK(p.episodes[0].duration == "00:52:10");
   CHECK(p.episodes[1].title == "Épisode 1 été");
   CHECK(p.episodes[1].url == "http://exemple.fr/ep1.mp3");
+
+  // Pochette : <image><url>, remplacée par <itunes:image>, sans confusion avec celle d'un épisode
+  parse(p, R"(<rss><channel><title>Chaîne</title>
+<image><url>https://exemple.fr/logo.png</url><title>Pas le titre</title></image>
+<item><title>A</title><itunes:image href="https://exemple.fr/ep.jpg"/><enclosure url="https://exemple.fr/a.mp3"/></item>
+</channel></rss>)");
+  CHECK(p.channelTitle == "Chaîne");
+  CHECK(p.channelImage == "https://exemple.fr/logo.png");
+  parse(p, R"(<rss><channel><title>Chaîne</title><itunes:image href="https://exemple.fr/carre.jpg?a=1&amp;b=2" />
+<image><url>https://exemple.fr/logo.png</url></image><item><title>A</title></item></channel></rss>)");
+  CHECK(p.channelImage == "https://exemple.fr/carre.jpg?a=1&b=2");
 
   // Plafond du nombre d'épisodes
   std::string big = "<rss><channel><title>Gros</title>";

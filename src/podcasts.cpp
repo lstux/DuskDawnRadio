@@ -88,6 +88,8 @@ static String attr(const String &tag, const char *name) {
 
 void RssParser::reset() {
   channelTitle = "";
+  channelImage = "";
+  inImage = false;
   count = 0;
   mode = Mode::Text;
   tag = text = capture = "";
@@ -104,7 +106,9 @@ void RssParser::endText() {
     if (capture == "title") cur.title = v;
     else if (capture == "pubDate") cur.date = v;
     else if (capture == "itunes:duration") cur.duration = v;
-  } else if (capture == "title" && channelTitle.isEmpty()) {
+  } else if (capture == "url" && inImage) {
+    if (channelImage.isEmpty()) channelImage = v;
+  } else if (capture == "title" && !inImage && channelTitle.isEmpty()) {
     channelTitle = v;
   }
   capture = "";
@@ -126,6 +130,7 @@ void RssParser::onTag() {
 
   if (closing) {
     if (name == capture) endText();
+    if (name == "image") inImage = false;
     if (name == "item" && inItem) {
       inItem = false;
       if (cur.url.length() && count < MAX_EPISODES) episodes[count++] = cur;
@@ -138,13 +143,22 @@ void RssParser::onTag() {
     cur = Episode();
     return;
   }
+  if (name == "itunes:image" && !inItem) {
+    String href = attr(tag, "href");
+    if (href.length()) channelImage = href;  // prioritaire sur <image><url>
+    return;
+  }
   if (name == "enclosure" && inItem) {
     String type = attr(tag, "type");
     if (cur.url.isEmpty() && (type.isEmpty() || type.startsWith("audio"))) cur.url = attr(tag, "url");
     return;
   }
   if (selfClosing) return;
-  if (name == "title" || (inItem && (name == "pubDate" || name == "itunes:duration"))) {
+  if (name == "image" && !inItem) {
+    inImage = true;
+    return;
+  }
+  if ((name == "url" && inImage) || name == "title" || (inItem && (name == "pubDate" || name == "itunes:duration"))) {
     capture = name;
     text = "";
   }
@@ -210,6 +224,24 @@ static const uint32_t CACHE_MS = 30 * 60 * 1000;
 struct Job {
   String url;
 };
+
+// Note la pochette trouvée dans le flux pour les podcasts qui n'ont pas encore d'icône.
+static void rememberIcon(const String &url, const String &image) {
+  bool changed = false;
+  {
+    std::lock_guard<std::recursive_mutex> l(configMutex);
+    for (auto &prof : config.profiles)
+      for (auto &pc : prof.podcasts)
+        if (pc.url == url && pc.icon.isEmpty()) {
+          pc.icon = image;
+          changed = true;
+        }
+  }
+  if (changed) {
+    Config::save();
+    log_i("Pochette enregistrée : %s", image.c_str());
+  }
+}
 
 static void fetchTask(void *arg) {
   Job *job = static_cast<Job *>(arg);
@@ -277,6 +309,7 @@ static void fetchTask(void *arg) {
     task = nullptr;
   }
   log_i("Podcast '%s' : %d épisodes %s", job->url.c_str(), p->count, err.c_str());
+  if (err.isEmpty() && p->channelImage.length()) rememberIcon(job->url, p->channelImage);
   delete job;
   vTaskDelete(nullptr);
 }
@@ -325,6 +358,7 @@ void toJson(const String &url, JsonDocument &doc) {
   if (state == State::Error) doc["error"] = error;
   if (!result || state == State::Loading) return;
   doc["title"] = result->channelTitle;
+  if (result->channelImage.length()) doc["image"] = result->channelImage;
   JsonArray arr = doc["episodes"].to<JsonArray>();
   for (int i = 0; i < result->count; i++) {
     JsonObject o = arr.add<JsonObject>();

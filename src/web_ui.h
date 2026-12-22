@@ -28,6 +28,8 @@ td:first-child{color:var(--mut);width:45%}.ok{color:var(--ok)}.bad{color:var(--b
 .days label{margin:0;flex:1;text-align:center;background:#111;border:1px solid #333;border-radius:6px;padding:6px 0;color:var(--fg);cursor:pointer}
 .days input{display:none}.days label:has(input:checked){background:var(--acc);color:#000}
 .pf{background:#333;color:var(--fg);border:0;border-radius:16px;padding:6px 14px;font-size:.95em;margin-top:8px;cursor:pointer}.pf.on{background:var(--acc);color:#000}
+.ico{width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none;display:inline-flex;align-items:center;justify-content:center;font-weight:bold;font-size:18px;color:#fff;background:#222}
+.it.ic{display:flex;align-items:center;gap:10px}.st input:nth-child(3){flex:1}
 .it{padding:9px;border-bottom:1px solid #333;cursor:pointer}.it:hover{background:#2a2f37}.it.cur{color:var(--acc)}
 </style></head><body>
 <header><div id="clock">--:--</div><div id="date"></div><div id="nextal" class="mut"></div><div id="profs" class="row" style="justify-content:center;flex-wrap:wrap"></div></header>
@@ -65,7 +67,7 @@ td:first-child{color:var(--mut);width:45%}.ok{color:var(--ok)}.bad{color:var(--b
 </div></section>
 
 <section id="radio"><div class="card" id="player"><h2>Lecture</h2>
-<div id="now" style="font-size:1.15em">Arrêté</div><div id="nowsub" class="mut"></div>
+<div class="row" style="gap:10px;align-items:center"><span id="nowico"></span><div style="flex:1"><div id="now" style="font-size:1.15em">Arrêté</div><div id="nowsub" class="mut"></div></div></div>
 <div id="prog" hidden><input type="range" id="pos" min="0" max="1" value="0" disabled><div class="mut" id="postxt"></div></div>
 <div class="row" style="flex-wrap:wrap">
 <button class="b s" onclick="act('prev')">⏮</button><button class="b" id="bplay" onclick="act('toggle')">▶ Lecture</button>
@@ -79,10 +81,11 @@ td:first-child{color:var(--mut);width:45%}.ok{color:var(--ok)}.bad{color:var(--b
 <button class="b" onclick="saveSt()">Enregistrer</button></div></div></section>
 
 <section id="pod"><div class="card"><h2>Podcasts</h2>
-<select id="podsel"></select><div class="row"><button class="b s" onclick="loadPod(true)">Actualiser</button></div>
+<select id="podsel" hidden></select><div id="podlist"></div><div class="row"><button class="b s" onclick="loadPod(true)">Actualiser</button></div>
 <div id="eps" style="margin-top:10px"></div></div>
 <div class="card"><h2>Mes flux</h2><p class="mut">Colle l'adresse du flux RSS du podcast (lien « RSS » sur la page de l'émission).</p>
-<div id="pods"></div><button class="b s" onclick="podRow('','')">+ Ajouter</button>
+<p class="mut">Les pochettes sont lues dans les flux, et les logos des radios cherchés dans l'annuaire libre Radio Browser. Tu peux aussi coller l'adresse d'une image dans le champ « Icône ».</p>
+<div id="pods"></div><button class="b s" onclick="podRow('','','')">+ Ajouter</button>
 <button class="b" onclick="savePods()">Enregistrer</button></div></section>
 
 <section id="wifi"><div class="card"><h2>Connexion WiFi</h2>
@@ -159,15 +162,43 @@ if(j.networks){const seen={};$('nets').innerHTML=j.networks.sort((a,b)=>b.rssi-a
 document.querySelectorAll('.net').forEach(e=>e.onclick=()=>{$('ssid').value=decodeURIComponent(e.dataset.s);$('pass').focus()});return}
 await new Promise(r=>setTimeout(r,1000))}$('nets').innerHTML='Échec de la recherche'}
 function saveWifi(){if(!$('ssid').value)return toast('Choisis un réseau');post('/api/wifi',{ssid:$('ssid').value,pass:$('pass').value})}
-function stRow(n,u){const d=document.createElement('div');d.className='st';
-d.innerHTML='<input placeholder="Nom"><input placeholder="URL du flux"><button class="b s">✕</button>';
-d.children[0].value=n||'';d.children[1].value=u||'';d.children[2].onclick=()=>d.remove();$('stations').appendChild(d)}
-function addSt(){stRow('','')}
+function stRow(n,u,ic){const d=document.createElement('div');d.className='st';
+d.innerHTML='<input placeholder="Nom"><input placeholder="URL du flux"><input placeholder="Icône (facultatif)"><button class="b s">✕</button>';
+d.children[0].value=n||'';d.children[1].value=u||'';d.children[2].value=ic||'';d.children[3].onclick=()=>d.remove();$('stations').appendChild(d)}
+function addSt(){stRow('','','')}
+// Icône : image si on a son adresse, sinon pastille colorée avec l'initiale
+function badge(n){let h=0;for(const c of String(n||'?'))h=(h*31+c.charCodeAt(0))%360;
+return `<span class="ico" style="background:hsl(${h},45%,38%)">${esc((String(n||'?').trim()[0]||'?').toUpperCase())}</span>`}
+function ico(n,u){return u?`<img class="ico" src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-n="${esc(n)}" onerror="this.outerHTML=badge(this.dataset.n)">`:badge(n)}
+const RB=['https://all.api.radio-browser.info','https://de1.api.radio-browser.info','https://de2.api.radio-browser.info','https://fi1.api.radio-browser.info'];
+async function rbGet(path){for(const h of RB){try{const r=await fetch(h+path);if(r.ok)return await r.json()}catch(e){}}return null}
+const plain=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+// Logo d'une radio dans Radio Browser : par adresse du flux, sinon par nom (stations françaises d'abord)
+async function rbLogo(s){const u=s.url.replace(/^https?:\/\//,'').replace(/\?.*$/,'');
+let l=await rbGet('/json/stations/byurl?url='+encodeURIComponent(s.url));let f=(l||[]).find(x=>x.favicon);if(f)return f.favicon;
+l=await rbGet('/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=30&name='+encodeURIComponent(plain(s.name)));
+l=(l||[]).filter(x=>x.favicon);f=l.find(x=>(x.url_resolved||x.url||'').includes(u))||l.find(x=>x.countrycode=='FR'&&plain(x.name)==plain(s.name))||l.find(x=>x.countrycode=='FR');
+return f?f.favicon:''}
+let icoBusy=false,podBusy=false;
+const tried=JSON.parse(sessionStorage.icoTried||'[]');const mark=u=>{tried.push(u);sessionStorage.icoTried=JSON.stringify(tried)};
+// Cherche les icônes manquantes, une fois par session et par adresse
+async function findIcons(){if(icoBusy)return;icoBusy=true;let changed=false;
+try{for(let pi=0;pi<cfg.profiles.length;pi++){const st=cfg.profiles[pi].stations;let mod=false;
+for(const s of st){if(s.icon||tried.includes(s.url))continue;mark(s.url);const f=await rbLogo(s);if(f){s.icon=f;mod=true}}
+if(mod){await post('/api/config',{profile:pi,stations:st},true);changed=true}}
+for(let pi=0;pi<cfg.profiles.length;pi++)for(let i=0;i<cfg.profiles[pi].podcasts.length;i++){const pc=cfg.profiles[pi].podcasts[i];
+if(pc.icon||tried.includes(pc.url))continue;mark(pc.url);
+while(podBusy)await new Promise(r=>setTimeout(r,1000));
+for(let k=0;k<20;k++){const j=await (await fetch('/api/podcast?p='+pi+'&i='+i)).json();if(j.state!='loading'&&j.state!='idle'){if(j.image)changed=true;break}await new Promise(r=>setTimeout(r,1500))}}
+}catch(e){}icoBusy=false;if(changed)loadCfg()}
 function esc(t){return String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function hms(s){s=Math.floor(s||0);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')}
 function act(a,v){return post('/api/player',{action:a,value:v},true)}
 let pl={};
+let nowPod=null,nowIcoKey='';
 function showPlayer(p){pl=p;const on=p.active;
+const cur=!on?null:p.source=='radio'?(cfg.profiles[p.profile]||{stations:[]}).stations[p.station]:p.source=='podcast'?nowPod:null;
+const key=cur?cur.name+'|'+(cur.icon||''):'';if(key!=nowIcoKey){nowIcoKey=key;$('nowico').innerHTML=cur?ico(cur.name,cur.icon):''}
 $('now').textContent=on?(p.title||'Lecture'):'Arrêté';
 $('nowsub').textContent=p.error?('⚠ '+p.error):on?[p.paused?'En pause':(p.running?'':'Connexion…'),p.streamTitle,p.codec&&p.bitrate?p.codec.toUpperCase()+' '+Math.round(p.bitrate/1000)+' kb/s':''].filter(x=>x).join(' · '):'';
 $('bplay').textContent=on?'■ Arrêt':'▶ Lecture';
@@ -176,20 +207,23 @@ if(pod){$('pos').max=p.duration;$('pos').value=p.position;$('postxt').textConten
 if(document.activeElement!==$('vol')){$('vol').value=p.volume}$('voltxt').textContent=p.volume+' %';
 document.querySelectorAll('#stlist .it').forEach((e,i)=>e.classList.toggle('cur',on&&p.source=='radio'&&p.station==i&&p.profile==P()))}
 let vt;$('vol').oninput=()=>{$('voltxt').textContent=$('vol').value+' %';clearTimeout(vt);vt=setTimeout(()=>act('volume',+$('vol').value),120)};
-function renderStations(){$('stlist').innerHTML=prof().stations.map((s,i)=>`<div class="it" data-i="${i}">📻 ${esc(s.name)}</div>`).join('')||'<p class="mut">Aucune station.</p>';
+function renderStations(){$('stlist').innerHTML=prof().stations.map((s,i)=>`<div class="it ic" data-i="${i}">${ico(s.name,s.icon)}<span>${esc(s.name)}</span></div>`).join('')||'<p class="mut">Aucune station.</p>';
 document.querySelectorAll('#stlist .it').forEach(e=>e.onclick=()=>post('/api/player',{action:'station',profile:P(),index:+e.dataset.i},true).then(status));if(pl.volume!==undefined)showPlayer(pl)}
-function podRow(n,u){const d=document.createElement('div');d.className='st';
-d.innerHTML='<input placeholder="Nom"><input placeholder="URL du flux RSS"><button class="b s">✕</button>';
-d.children[0].value=n||'';d.children[1].value=u||'';d.children[2].onclick=()=>d.remove();$('pods').appendChild(d)}
-function savePods(){const p=[...document.querySelectorAll('#pods .st')].map(d=>({name:d.children[0].value,url:d.children[1].value})).filter(s=>s.url);post('/api/config',{profile:P(),podcasts:p}).then(loadCfg)}
+function podRow(n,u,ic){const d=document.createElement('div');d.className='st';
+d.innerHTML='<input placeholder="Nom"><input placeholder="URL du flux RSS"><input placeholder="Icône (facultatif)"><button class="b s">✕</button>';
+d.children[0].value=n||'';d.children[1].value=u||'';d.children[2].value=ic||'';d.children[3].onclick=()=>d.remove();$('pods').appendChild(d)}
+function renderPodList(){$('podlist').innerHTML=prof().podcasts.map((p,i)=>`<div class="it ic${$('podsel').value==i?' cur':''}" data-i="${i}">${ico(p.name,p.icon)}<span>${esc(p.name)}</span></div>`).join('');
+document.querySelectorAll('#podlist .it').forEach(e=>e.onclick=()=>{$('podsel').value=e.dataset.i;renderPodList();loadPod(false);$('eps').scrollIntoView({behavior:'smooth'})})}
+function savePods(){const p=[...document.querySelectorAll('#pods .st')].map(d=>({name:d.children[0].value,url:d.children[1].value,icon:d.children[2].value})).filter(s=>s.url);post('/api/config',{profile:P(),podcasts:p}).then(loadCfg)}
 let podTimer;
-async function loadPod(refresh){clearTimeout(podTimer);const i=$('podsel').value;if(i===''){$('eps').innerHTML='<p class="mut">Ajoute un flux ci-dessous.</p>';return}
+async function loadPod(refresh){clearTimeout(podTimer);podBusy=true;const i=$('podsel').value;if(i===''){podBusy=false;$('eps').innerHTML='<p class="mut">Ajoute un flux ci-dessous.</p>';return}
 try{const j=await (await fetch('/api/podcast?p='+P()+'&i='+i+(refresh?'&refresh=1':''))).json();
 if(j.state=='loading'||j.state=='idle'){$('eps').innerHTML='<p class="mut">Chargement du flux…</p>';podTimer=setTimeout(()=>loadPod(false),1500);return}
+podBusy=false;if(j.image&&!prof().podcasts[i].icon){prof().podcasts[i].icon=j.image;renderPodList()}
 if(j.state=='error'&&!j.episodes){$('eps').innerHTML='<p class="bad">'+esc(j.error)+'</p>';return}
 $('eps').innerHTML=(j.title?'<p><b>'+esc(j.title)+'</b></p>':'')+(j.episodes||[]).map((e,k)=>`<div class="it" data-k="${k}">▶ ${esc(e.title)}<div class="mut">${esc((e.date||'').replace(/ \d\d:\d\d:\d\d.*$/,''))}${e.duration?' · '+esc(e.duration):''}</div></div>`).join('');
-document.querySelectorAll('#eps .it').forEach(e=>e.onclick=()=>post('/api/podcast/play',{p:P(),i:+i,ep:+e.dataset.k},true).then(status))
-}catch(e){$('eps').innerHTML='<p class="bad">Erreur de chargement</p>'}}
+document.querySelectorAll('#eps .it').forEach(e=>e.onclick=()=>{nowPod=prof().podcasts[i];post('/api/podcast/play',{p:P(),i:+i,ep:+e.dataset.k},true).then(status)})
+}catch(e){podBusy=false;$('eps').innerHTML='<p class="bad">Erreur de chargement</p>'}}
 $('podsel').onchange=()=>loadPod(false);
 const DN=['L','M','M','J','V','S','D'];
 function srcOptions(sel){const o=[];prof().stations.forEach((s,i)=>o.push([`radio:${i}`,'📻 '+s.name]));prof().podcasts.forEach((p,i)=>o.push([`podcast:${i}`,'🎙 '+p.name+' (dernier épisode)']));o.push(['bip','🔔 Bips']);
@@ -257,7 +291,7 @@ const x=new XMLHttpRequest();x.open('POST','/api/update/upload');$('otabar').hid
 x.upload.onprogress=e=>{if(e.lengthComputable)$('otafill').style.width=Math.round(e.loaded*100/e.total)+'%'};
 x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}if(x.status==200){toast('Firmware reçu, installation et redémarrage…')}else{toast('Erreur : '+(j.error||x.status));$('otabar').hidden=true}};
 x.onerror=()=>toast('Envoi interrompu');x.send(fd)}
-function saveSt(){const st=[...document.querySelectorAll('#stations .st')].map(d=>({name:d.children[0].value,url:d.children[1].value})).filter(s=>s.url);post('/api/config',{profile:P(),stations:st}).then(loadCfg)}
+function saveSt(){const st=[...document.querySelectorAll('#stations .st')].map(d=>({name:d.children[0].value,url:d.children[1].value,icon:d.children[2].value})).filter(s=>s.url);post('/api/config',{profile:P(),stations:st}).then(loadCfg)}
 function saveCfg(){const d={hostname:$('hostname').value,tz:$('tz').value,ntpServer:$('ntpServer').value,ledCount:+$('ledCount').value,ledBrightness:+$('ledBrightness').value};
 if($('apPass').value){if($('apPass').value.length<8)return toast('8 caractères minimum');d.apPass=$('apPass').value}
 post('/api/config',d).then(loadCfg)}
@@ -265,9 +299,9 @@ const TZN={'CET-1CEST,M3.5.0,M10.5.0/3':'Europe/Paris','WET0WEST,M3.5.0/1,M10.5.
 async function loadCfg(){cfg=await (await fetch('/api/config')).json();cfg.tzName=TZN[cfg.tz];
 ['hostname','ntpServer','ledCount','ledBrightness'].forEach(k=>$(k).value=cfg[k]);
 if(![...$('tz').options].some(o=>o.value==cfg.tz))$('tz').add(new Option(cfg.tz,cfg.tz));$('tz').value=cfg.tz;
-renderProfiles();$('ssid').value=cfg.wifiSsid||'';$('stations').innerHTML='';prof().stations.forEach(s=>stRow(s.name,s.url));renderStations();
+renderProfiles();$('ssid').value=cfg.wifiSsid||'';$('stations').innerHTML='';prof().stations.forEach(s=>stRow(s.name,s.url,s.icon));renderStations();
 const ps=$('podsel').value;$('podsel').innerHTML=prof().podcasts.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');if(ps!==''&&ps<prof().podcasts.length)$('podsel').value=ps;
-$('pods').innerHTML='';prof().podcasts.forEach(p=>podRow(p.name,p.url));
-$('alarms').innerHTML='';prof().alarms.forEach(alarmRow);['snoozeMin','rampSec','alarmTimeoutMin'].forEach(k=>$(k).value=cfg[k]);$('sunmin').value=cfg.sunsetMin}
+renderPodList();$('pods').innerHTML='';prof().podcasts.forEach(p=>podRow(p.name,p.url,p.icon));
+$('alarms').innerHTML='';prof().alarms.forEach(alarmRow);['snoozeMin','rampSec','alarmTimeoutMin'].forEach(k=>$(k).value=cfg[k]);$('sunmin').value=cfg.sunsetMin;setTimeout(findIcons,3000)}
 loadCfg();status();setInterval(status,2000);setInterval(tick,1000);
 </script></body></html>)rawliteral";

@@ -36,12 +36,14 @@ static void profileToJson(const Profile &p, JsonObject o) {
     JsonObject e = st.add<JsonObject>();
     e["name"] = s.name;
     e["url"] = s.url;
+    if (s.icon.length()) e["icon"] = s.icon;
   }
   JsonArray pc = o["podcasts"].to<JsonArray>();
   for (const auto &s : p.podcasts) {
     JsonObject e = pc.add<JsonObject>();
     e["name"] = s.name;
     e["url"] = s.url;
+    if (s.icon.length()) e["icon"] = s.icon;
   }
   JsonArray al = o["alarms"].to<JsonArray>();
   for (const auto &a : p.alarms) {
@@ -65,7 +67,8 @@ static void profileFromJson(Profile &p, JsonVariantConst o) {
     for (JsonObjectConst s : o["stations"].as<JsonArrayConst>()) {
       String name = s["name"] | "";
       String url = s["url"] | "";
-      if (url.length()) p.stations.push_back({name.length() ? name : url, url});
+      String icon = s["icon"] | "";
+      if (url.length()) p.stations.push_back({name.length() ? name : url, url, icon});
     }
   }
   if (o["podcasts"].is<JsonArrayConst>()) {
@@ -73,7 +76,8 @@ static void profileFromJson(Profile &p, JsonVariantConst o) {
     for (JsonObjectConst s : o["podcasts"].as<JsonArrayConst>()) {
       String name = s["name"] | "";
       String url = s["url"] | "";
-      if (url.length()) p.podcasts.push_back({name.length() ? name : url, url});
+      String icon = s["icon"] | "";
+      if (url.length()) p.podcasts.push_back({name.length() ? name : url, url, icon});
     }
   }
   if (o["alarms"].is<JsonArrayConst>()) {

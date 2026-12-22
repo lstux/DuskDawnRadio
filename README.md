@@ -16,6 +16,7 @@ webradios, podcasts, enceinte Bluetooth, réveil avec aurore et crépuscule sur 
 | 4 | Podcasts (flux RSS) | **fait (v0.2.0)** |
 | 4b | Profils et collection familiale | **fait (v0.4.0)** |
 | 4c | Journal de debug et mise à jour depuis l'interface web | **fait (v0.5.0)** |
+| 4d | Icônes des radios et pochettes des podcasts | **fait (v0.6.0)** |
 | 5 | Écran OLED | à faire |
 
 ## Matériel et câblage
@@ -146,6 +147,16 @@ Chaque profil a un réveil d'exemple, désactivé, prêt à régler.
 - Le volume et la dernière station sont mémorisés.
 - L'ampli des haut-parleurs ne s'allume que pendant la lecture, et reste coupé si un casque est branché
   (si c'est l'inverse sur ta carte, change `HEADPHONE_ACTIVE_LOW` dans `src/player.cpp`).
+
+### Icônes
+
+Chaque radio et chaque podcast peut avoir une icône (champ `icon`, adresse d'une image). La carte ne garde que l'adresse :
+c'est le navigateur qui télécharge l'image. Les icônes manquantes sont cherchées automatiquement à l'ouverture de l'interface :
+
+- **podcasts** : la carte lit la pochette dans le flux RSS (`<itunes:image>`, sinon `<image><url>`) et l'enregistre ;
+- **radios** : le navigateur interroge l'annuaire libre [Radio Browser](https://www.radio-browser.info/), par adresse du flux puis par nom.
+
+Sans image, l'interface affiche une pastille colorée avec l'initiale. On peut toujours coller une adresse à la main dans « Icône ».
 
 ## Heure
 
