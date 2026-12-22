@@ -104,6 +104,11 @@ td:first-child{color:var(--mut);width:45%}.ok{color:var(--ok)}.bad{color:var(--b
 <p class="mut">Chaque profil a ses radios, ses podcasts et ses réveils. Tous les réveils de tous les profils sonnent ; le profil choisi en haut sert aux touches de la carte.</p>
 <label>Nom du profil affiché</label><div class="row"><input id="pname"><button class="b s" style="margin:0" onclick="renameProfile()">Renommer</button></div>
 <div class="row"><button class="b s" onclick="addProfile()">+ Nouveau profil</button><button class="b s" onclick="delProfile()">Supprimer ce profil</button></div></div>
+<div class="card"><h2>Mise à jour du firmware</h2>
+<p class="mut">Le nouveau firmware passe par la carte SD (DIP 1 et 3 sur ON), puis la carte redémarre et l'installe (environ 30 s). Tes réglages sont conservés.</p>
+<table id="otainfo"></table><div id="otabar" hidden style="height:8px;background:#333;border-radius:4px;margin:8px 0"><div id="otafill" style="height:8px;width:0;background:var(--acc);border-radius:4px"></div></div>
+<div class="row" style="flex-wrap:wrap"><button class="b s" onclick="ota('check')">Vérifier</button><button class="b" id="otainst" hidden onclick="if(confirm('Installer la nouvelle version ? La radio s\'arrête pendant la mise à jour.'))ota('install')">Installer</button></div>
+<label>Ou envoyer un fichier firmware.bin</label><input type="file" id="otafile" accept=".bin"><button class="b s" onclick="otaUpload()">Envoyer et installer</button></div>
 <div class="card"><h2>Réglages</h2>
 <label>Nom sur le réseau (http://nom.local)</label><input id="hostname">
 <label>Fuseau horaire (règle POSIX)</label><select id="tz">
@@ -125,7 +130,7 @@ function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';cle
 async function post(u,d,quiet){try{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
 const j=await r.json();if(!r.ok)throw j.error||r.status;if(!quiet||j.reboot)toast(j.reboot?'Enregistré, redémarrage…':'Enregistré');return j}catch(e){toast('Erreur : '+e)}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
-document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));b.classList.add('on');$(b.dataset.t).classList.add('on');if(b.dataset.t=='pod')loadPod(false);if(b.dataset.t=='log'){sysinfo();logPoll()}});
+document.querySelectorAll('nav button,section').forEach(e=>e.classList.remove('on'));b.classList.add('on');$(b.dataset.t).classList.add('on');if(b.dataset.t=='pod')loadPod(false);if(b.dataset.t=='log'){sysinfo();logPoll()}if(b.dataset.t=='regl')otaPoll()});
 function row(k,v){return `<tr><td>${k}</td><td>${v}</td></tr>`}
 function yes(b,t,f){return b?`<span class="ok">${t}</span>`:`<span class="bad">${f}</span>`}
 function dur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+' j ':'')+h+' h '+m+' min'}
@@ -240,6 +245,18 @@ row('PSRAM',ko(sys.psramFree)+' libres sur '+ko(sys.psramSize)+', minimum '+ko(s
 row('WiFi',esc(w.ssid)+' canal '+w.channel+', '+w.rssi+' dBm')+row('IP / passerelle',esc(w.ip)+' / '+esc(w.gateway))+row('DNS',esc(w.dns0)+' / '+esc(w.dns1))+
 row('MAC / nom',esc(w.mac)+' / '+esc(w.hostname))+row('SDK',esc(sys.sdk))}catch(e){}}
 function copySys(){navigator.clipboard.writeText(JSON.stringify(sys,null,1)).then(()=>toast('État copié'))}
+let otaTimer;
+function otaShow(o){const st={idle:'',checking:'Vérification…',uptodate:'À jour ✔',available:'Nouvelle version disponible',downloading:'Téléchargement…',ready:'Installation, la carte redémarre…',error:'Erreur'}[o.state]||o.state;
+$('otainfo').innerHTML=row('Version installée',esc(o.local))+(o.remote?row('Version publiée',esc(o.remote)):'')+(st?row('État',esc(st)+(o.error?' : '+esc(o.error):'')):'')+(o.supported?'':row('⚠','Flash USB nécessaire une fois (nouvelle organisation de la mémoire)'));
+$('otainst').hidden=o.state!='available';$('otabar').hidden=o.state!='downloading';$('otafill').style.width=(o.progress||0)+'%';
+clearTimeout(otaTimer);if(['checking','downloading','ready'].includes(o.state))otaTimer=setTimeout(otaPoll,1000)}
+async function otaPoll(){try{otaShow(await (await fetch('/api/update')).json())}catch(e){otaTimer=setTimeout(otaPoll,3000)}}
+function ota(a){post('/api/update',{action:a},true).then(()=>setTimeout(otaPoll,300))}
+function otaUpload(){const f=$('otafile').files[0];if(!f)return toast('Choisis un fichier .bin');const fd=new FormData();fd.append('firmware',f,f.name);
+const x=new XMLHttpRequest();x.open('POST','/api/update/upload');$('otabar').hidden=false;
+x.upload.onprogress=e=>{if(e.lengthComputable)$('otafill').style.width=Math.round(e.loaded*100/e.total)+'%'};
+x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}if(x.status==200){toast('Firmware reçu, installation et redémarrage…')}else{toast('Erreur : '+(j.error||x.status));$('otabar').hidden=true}};
+x.onerror=()=>toast('Envoi interrompu');x.send(fd)}
 function saveSt(){const st=[...document.querySelectorAll('#stations .st')].map(d=>({name:d.children[0].value,url:d.children[1].value})).filter(s=>s.url);post('/api/config',{profile:P(),stations:st}).then(loadCfg)}
 function saveCfg(){const d={hostname:$('hostname').value,tz:$('tz').value,ntpServer:$('ntpServer').value,ledCount:+$('ledCount').value,ledBrightness:+$('ledBrightness').value};
 if($('apPass').value){if($('apPass').value.length<8)return toast('8 caractères minimum');d.apPass=$('apPass').value}

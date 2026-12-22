@@ -15,6 +15,7 @@ webradios, podcasts, enceinte Bluetooth, réveil avec aurore et crépuscule sur 
 | 3 | Réveil, aurore et crépuscule | **fait (v0.3.0)** |
 | 4 | Podcasts (flux RSS) | **fait (v0.2.0)** |
 | 4b | Profils et collection familiale | **fait (v0.4.0)** |
+| 4c | Journal de debug et mise à jour depuis l'interface web | **fait (v0.5.0)** |
 | 5 | Écran OLED | à faire |
 
 ## Matériel et câblage
@@ -47,7 +48,8 @@ La version se règle dans [`include/version.h`](include/version.h).
 Avec [PlatformIO](https://platformio.org/) (extension VS Code ou ligne de commande) :
 
 ```sh
-pio run -t upload        # compile et flashe
+pio run -e updater -t upload   # programme de mise à jour (une fois)
+pio run -e audiokit -t upload  # compile et flashe le firmware
 pio device monitor       # journal série à 115200 bauds
 ```
 
@@ -55,6 +57,35 @@ La plateforme utilisée est *pioarduino* (cœur Arduino ESP32 3.3), télécharg�
 L'interface web est intégrée au firmware : pas besoin de flasher de système de fichiers séparé.
 
 Si le flash échoue, maintiens BOOT, appuie sur RST, puis relâche BOOT.
+
+## Mise à jour depuis l'interface web
+
+Depuis la v0.5.0, onglet **Réglages**, carte *Mise à jour du firmware* :
+
+- **Vérifier** compare la version installée à celle publiée sur la page GitHub Pages, puis **Installer** la télécharge ;
+- ou bien **Envoyer** un `firmware.bin` compilé soi-même (`.pio/build/audiokit/firmware.bin`).
+
+La mémoire flash (4 Mo) ne peut pas contenir deux copies du firmware. Le nouveau firmware est donc d'abord écrit
+sur la **carte SD** (`/update.bin`, DIP 1 et 3 sur ON), puis la carte redémarre sur un petit programme de mise à jour
+(partition `updater`, dossier [`updater/`](updater/)) qui vérifie la somme MD5, l'installe et relance la radio.
+Les réglages sont conservés. Si la carte s'éteint pendant l'installation, le programme reprend au démarrage suivant.
+
+| Adresse | Contenu |
+|---|---|
+| 0x1000 | bootloader |
+| 0x8000 | table des partitions ([`partitions.csv`](partitions.csv)) |
+| 0x10000 | programme de mise à jour (448 Ko) |
+| 0x80000 | firmware (3,3 Mo) |
+| 0x3D0000 | LittleFS (configuration, 192 Ko) |
+
+**Passage depuis une version 0.4 ou plus ancienne** : la table des partitions change, il faut reflasher une fois
+par USB (page de flash) en effaçant la carte. Les réglages (WiFi, profils) sont alors remis à zéro.
+
+## Journal de debug
+
+L'onglet **Journal** affiche en direct les messages du firmware (les mêmes que sur le port série, gardés dans un
+tampon de 16 Ko), avec pause, filtre des erreurs, copie et téléchargement, ainsi qu'un tableau d'état
+(raison du dernier redémarrage, mémoire, WiFi, DNS…). Pratique pour joindre à un rapport de bug.
 
 ## Premier démarrage
 
@@ -138,6 +169,10 @@ Chaque profil a un réveil d'exemple, désactivé, prêt à régler.
 | POST | `/api/alarm` | `{"action": "stop"}`, `snooze`, `test` (`sec`, `profile`, `index`), `sunset` (`minutes`), `cancelSunset` |
 | POST | `/api/time` | `{"epoch": 1766247970}` (UTC) |
 | POST | `/api/reboot` | redémarre |
+| GET | `/api/log?since=N` | journal depuis la position N (`pos`, `truncated`, `text`) |
+| GET | `/api/sysinfo` | version, mémoire, partitions, WiFi, DNS |
+| GET / POST | `/api/update` | état de la mise à jour / `{"action": "check"}` ou `install` |
+| POST | `/api/update/upload` | envoi d'un `firmware.bin` (multipart), puis installation |
 
 La configuration est stockée dans `/config.json` sur LittleFS.
 
@@ -159,6 +194,10 @@ src/alarm.*        réveils, aurore, snooze, crépuscule, sonnerie de secours
 src/keys.*         touches (anti-rebond, appuis courts / longs)
 src/web.*          serveur web et API
 src/web_ui.h       page web embarquée
+src/logbuf.*       tampon du journal (copie de la sortie série)
+src/ota.*          mise à jour : téléchargement / envoi vers la carte SD
+updater/           programme de mise à jour (partition factory)
+partitions.csv     table des partitions
 site/              page de flash GitHub Pages
 tools/build_site.sh  assemble le site (_site/) après pio run
 test/native/       tests sur PC (make -C test/native)

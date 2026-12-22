@@ -12,6 +12,7 @@
 #include "light.h"
 #include "logbuf.h"
 #include "net.h"
+#include "ota.h"
 #include "player.h"
 #include "podcasts.h"
 #include "version.h"
@@ -21,6 +22,7 @@ namespace Web {
 
 static AsyncWebServer server(80);
 static uint32_t rebootAt = 0;
+static volatile bool updaterPending = false;  // firmware reçu : bascule sur le programme de mise à jour
 
 static void scheduleReboot(uint32_t delayMs = 1500) { rebootAt = millis() + delayMs; }
 
@@ -275,6 +277,39 @@ void begin() {
     req->send(200, "application/json", "{\"ok\":true}");
   });
 
+  // Mise à jour : {"action": "check" | "install"} ; état dans GET /api/update.
+  server.on(AsyncURIMatcher::exact("/api/update"), HTTP_GET, [](AsyncWebServerRequest *req) {
+    JsonDocument doc;
+    Ota::statusJson(doc.to<JsonObject>());
+    sendJson(req, doc);
+  });
+  postJson("/api/update", [](AsyncWebServerRequest *req, JsonVariant &json) {
+    String action = json["action"] | "";
+    if (action == "check") Ota::check();
+    else if (action == "install") Ota::install();
+    req->send(200, "application/json", "{\"ok\":true}");
+  });
+  // Envoi manuel d'un firmware.bin (formulaire multipart).
+  static String uploadError;
+  server.on(
+      AsyncURIMatcher::exact("/api/update/upload"), HTTP_POST,
+      [](AsyncWebServerRequest *req) {
+        if (uploadError.length()) {
+          JsonDocument doc;
+          doc["error"] = uploadError;
+          sendJson(req, doc, 400);
+          return;
+        }
+        req->send(200, "application/json", "{\"ok\":true,\"reboot\":true}");
+        updaterPending = true;
+      },
+      [](AsyncWebServerRequest *req, const String &, size_t index, uint8_t *data, size_t len, bool final) {
+        if (index == 0) uploadError = "";
+        if (uploadError.length()) return;  // on ignore la suite après une erreur
+        String err;
+        if (!Ota::uploadChunk(index, data, len, final, err)) uploadError = err;
+      });
+
   // Réglage de l'heure depuis le navigateur (utile en point d'accès, sans Internet).
   postJson("/api/time", [](AsyncWebServerRequest *req, JsonVariant &json) {
     uint32_t epoch = json["epoch"] | 0;
@@ -313,6 +348,11 @@ void begin() {
 }
 
 void loop() {
+  if (updaterPending) {
+    updaterPending = false;
+    delay(500);  // laisse partir la réponse
+    Ota::rebootToUpdater();
+  }
   if (rebootAt && (int32_t)(millis() - rebootAt) >= 0) {
     log_i("Redémarrage demandé");
     delay(100);

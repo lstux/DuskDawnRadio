@@ -42,8 +42,12 @@ jobs:
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
           restore-keys: pio-${{ runner.os }}-
       - run: pip install platformio
-      - name: Compilation
-        run: pio run -e audiokit
+      - name: Compilation (firmware et programme de mise à jour)
+        run: |
+          export PLATFORMIO_BUILD_FLAGS="-DFW_BUILD=\\\"${GITHUB_SHA::7}\\\""
+          pio run -e audiokit
+          unset PLATFORMIO_BUILD_FLAGS
+          pio run -e updater
       - name: Site (page de flash + firmware)
         run: tools/build_site.sh
       - uses: actions/upload-artifact@v4
