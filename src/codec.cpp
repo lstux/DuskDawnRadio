@@ -2,6 +2,7 @@
 
 #include <Wire.h>
 
+#include "ac101.h"
 #include "pins.h"
 
 namespace Codec {
@@ -11,6 +12,9 @@ namespace Codec {
 static uint8_t addr = 0x10;
 static TwoWire *bus = &Wire;
 static bool found = false;
+static Chip kind = Chip::None;
+static AC101 ac(&Wire);
+static uint8_t level = 90;
 
 // Registres utilisés
 enum : uint8_t {
@@ -38,6 +42,17 @@ bool begin() {
   struct { TwoWire *w; uint8_t a; const char *name; } tries[] = {
       {&Wire, 0x10, "I2C interne IO33/IO32"}, {&Wire, 0x11, "I2C interne IO33/IO32"},
       {&Wire1, 0x10, "I2C IO23/IO18"}, {&Wire1, 0x11, "I2C IO23/IO18"}};
+  // AC101 (autre série de l'ESP32-A1S) : adresse 0x1A sur l'I2C interne, broches I2S LRCK/DOUT inversées.
+  if (probe(&Wire, 0x1A)) {
+    kind = Chip::AC101;
+    found = ac.begin();  // Wire déjà démarré
+    if (found) {
+      ac.SetVolumeHeadphone(63);
+      setOutputLevel(level);
+    }
+    log_i("Codec AC101 (0x1a sur IO33/IO32) %s", found ? "initialisé" : "en erreur");
+    return found;
+  }
   bool seen = false;
   for (auto &t : tries) {
     if (probe(t.w, t.a)) {
@@ -55,7 +70,7 @@ bool begin() {
       if (probe(&Wire, i)) a += String(" 0x") + String(i, HEX);
       if (probe(&Wire1, i)) b += String(" 0x") + String(i, HEX);
     }
-    log_e("ES8388 introuvable : pas de son. Bus IO33/IO32 :%s ; bus IO23/IO18 :%s", a.length() ? a.c_str() : " rien",
+    log_e("Aucun codec reconnu : pas de son. Bus IO33/IO32 :%s ; bus IO23/IO18 :%s", a.length() ? a.c_str() : " rien",
           b.length() ? b.c_str() : " rien");
     return false;
   }
@@ -79,19 +94,40 @@ bool begin() {
   ok &= wr(DACPOWER, 0x3c);      // LOUT1/ROUT1 + LOUT2/ROUT2 actives
   ok &= wr(DACCONTROL3, 0x00);   // DAC actif
   found = ok;
-  setOutputLevel(90);
+  kind = Chip::ES8388;
+  setOutputLevel(level);
   log_i("ES8388 %s", ok ? "initialisé" : "en erreur");
   return ok;
 }
 
 bool present() { return found; }
+Chip chip() { return kind; }
+const char *name() { return kind == Chip::AC101 ? "AC101" : kind == Chip::ES8388 ? "ES8388" : "aucun"; }
+int lrckPin() { return kind == Chip::AC101 ? PIN_I2S_LRCK_AC101 : PIN_I2S_LRCK; }
+int doutPin() { return kind == Chip::AC101 ? PIN_I2S_DOUT_AC101 : PIN_I2S_DOUT; }
+
+static bool muted = false;
+
+static void applyAc101() {
+  // Haut-parleurs 0-31 (la lib attend 0-63) ; casque laissé au maximum, le volume se règle dans le décodeur.
+  ac.SetVolumeSpeaker(muted ? 0 : (uint8_t)(63 * min<uint8_t>(level, 100) / 100));
+  ac.SetVolumeHeadphone(muted ? 0 : (uint8_t)(63 * min<uint8_t>(level, 100) / 100));
+}
 
 void mute(bool m) {
-  if (found) wr(DACCONTROL3, m ? 0x04 : 0x00);
+  muted = m;
+  if (!found) return;
+  if (kind == Chip::AC101) applyAc101();
+  else wr(DACCONTROL3, m ? 0x04 : 0x00);
 }
 
 void setOutputLevel(uint8_t pct) {
+  level = pct;
   if (!found) return;
+  if (kind == Chip::AC101) {
+    applyAc101();
+    return;
+  }
   uint8_t v = (uint8_t)(0x21 * min<uint8_t>(pct, 100) / 100);  // 0x21 = +4,5 dB max, 0x1e = 0 dB
   if (v > 0x1e) v = 0x1e;
   wr(DACCONTROL24, v);

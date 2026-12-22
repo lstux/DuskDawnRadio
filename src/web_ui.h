@@ -239,7 +239,7 @@ function logDl(){const a=document.createElement('a');a.href=URL.createObjectURL(
 function ko(b){return Math.round(b/1024)+' ko'}
 async function sysinfo(){try{sys=await (await fetch('/api/sysinfo')).json();const w=sys.wifi;
 $('sysinfo').innerHTML=row('Version',esc(sys.version)+' ('+esc(sys.build)+')')+row('Dernier démarrage',esc(sys.resetReason))+row('Allumée depuis',dur(sys.uptime))+
-row('Puce',esc(sys.chip))+row('Flash',(sys.flashSize>>20)+' Mo, firmware '+ko(sys.sketchSize)+' / '+ko(sys.sketchSpace)+(sys.partition?' ('+esc(sys.partition)+')':''))+
+row('Puce',esc(sys.chip))+row('Codec audio',esc(sys.audioCodec))+row('Flash',(sys.flashSize>>20)+' Mo, firmware '+ko(sys.sketchSize)+' / '+ko(sys.sketchSpace)+(sys.partition?' ('+esc(sys.partition)+')':''))+
 row('RAM interne',ko(sys.heapFree)+' libres, minimum '+ko(sys.heapMin)+', plus gros bloc '+ko(sys.heapMaxBlock))+
 row('PSRAM',ko(sys.psramFree)+' libres sur '+ko(sys.psramSize)+', minimum '+ko(sys.psramMin))+row('Stockage',ko(sys.fsUsed)+' / '+ko(sys.fsTotal))+
 row('WiFi',esc(w.ssid)+' canal '+w.channel+', '+w.rssi+' dBm')+row('IP / passerelle',esc(w.ip)+' / '+esc(w.gateway))+row('DNS',esc(w.dns0)+' / '+esc(w.dns1))+

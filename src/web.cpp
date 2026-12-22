@@ -12,6 +12,7 @@
 #include "light.h"
 #include "logbuf.h"
 #include "net.h"
+#include "codec.h"
 #include "ota.h"
 #include "player.h"
 #include "podcasts.h"
@@ -154,6 +155,7 @@ void begin() {
     doc["resetReason"] = LogBuf::resetReason();
     doc["uptime"] = millis() / 1000;
     doc["chip"] = String(ESP.getChipModel()) + " rev " + ESP.getChipRevision() + ", " + ESP.getCpuFreqMHz() + " MHz";
+    doc["audioCodec"] = Codec::name();
     doc["sdk"] = ESP.getSdkVersion();
     doc["flashSize"] = ESP.getFlashChipSize();
     doc["sketchSize"] = ESP.getSketchSize();

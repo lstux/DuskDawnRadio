@@ -187,7 +187,8 @@ src/defaults.cpp   collection par défaut (un profil par personne)
 src/net.*          WiFi, point d'accès, portail captif, mDNS
 src/clock.*        NTP + DS3231
 src/light.*        bandeau WS2812B
-src/codec.*        codec ES8388 (I2C interne)
+src/codec.*        codec audio détecté au démarrage : ES8388 ou AC101 (I2C interne)
+src/ac101.*        pilote AC101 (exemple d'ESP32-audioI2S, GPL-3.0)
 src/player.*       lecteur audio (ESP32-audioI2S, tâche dédiée)
 src/podcasts.*     flux RSS des podcasts
 src/alarm.*        réveils, aurore, snooze, crépuscule, sonnerie de secours

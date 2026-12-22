@@ -18,6 +18,9 @@
 #define PIN_I2S_LRCK 25
 #define PIN_I2S_DOUT 26
 #define PIN_I2S_DIN 35
+// Série à codec AC101 (adresse I2C 0x1A) : LRCK et DOUT sont inversés.
+#define PIN_I2S_LRCK_AC101 26
+#define PIN_I2S_DOUT_AC101 25
 
 // --- Sorties ---
 #define PIN_LEDS 22        // WS2812B (la LED D4 de la carte clignote avec)
