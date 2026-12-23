@@ -199,7 +199,9 @@ bool AC101::begin(int32_t sda, int32_t scl, uint32_t frequency) {
 	ok &= WriteReg(SPKOUT_CTRL, 0xe880);
 	// Enable the PLL from 256*44.1KHz MCLK source
 	ok &= WriteReg(PLL_CTRL1, 0x0141);
-	uint16_t N = 48 << 4;                   /* 512 / (M * (2*K+1)) / (CHANNELS * WORD_SIZE) -> 512 / 3 * (2 * 16) */
+	// DuskDawnRadio : ESP32-audioI2S 4.x envoie des trames de 2 x 32 bits (BCLK = 64 fs) et non 2 x 16 :
+	// N = 512 * 3 / 64 = 24 pour garder SYSCLK = 512 fs (avec N = 48, horloge doublée : son haché / bruit).
+	uint16_t N = 24 << 4;                   /* 512 * M * (2*K+1) / (CHANNELS * SLOT_SIZE) -> 512 * 3 / (2 * 32) */
 	uint16_t PLL_EN = 1 << 15;
 	uint16_t N_f = 0<<0;                    /* 0.2 N */
 	ok &= WriteReg(PLL_CTRL2, N | PLL_EN | N_f);
@@ -223,7 +225,7 @@ bool AC101::begin(int32_t sda, int32_t scl, uint32_t frequency) {
 
 	// Set default at I2S, 44.1KHz, 16bit
 	ok &= SetI2sSampleRate(SAMPLE_RATE_44100);
-	ok &= SetI2sClock(BCLK_DIV_8, false, LRCK_DIV_32, false);
+	ok &= SetI2sClock(BCLK_DIV_8, false, LRCK_DIV_64, false);  // DuskDawnRadio : 64 BCLK par trame
 	ok &= SetI2sMode(MODE_SLAVE);
 	ok &= SetI2sWordSize(WORD_SIZE_16_BITS);
 	ok &= SetI2sFormat(DATA_FORMAT_I2S);

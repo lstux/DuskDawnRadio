@@ -213,6 +213,7 @@ static void audioTask(void *) {
     if (millis() - lastSupervise > 250) {
       lastSupervise = millis();
       supervise();
+      if (audio->isRunning()) Codec::setSampleRate(audio->getSampleRate());
     }
     vTaskDelay(1);
   }
@@ -228,6 +229,8 @@ void begin() {
   Audio::audio_info_callback = onAudioInfo;
   audio = new Audio();
   audio->setPinout(PIN_I2S_BCLK, Codec::lrckPin(), Codec::doutPin(), PIN_I2S_MCLK);
+  log_i("I2S : codec %s, BCLK %d, LRCK %d, DOUT %d, MCLK %d", Codec::name(), PIN_I2S_BCLK, Codec::lrckPin(), Codec::doutPin(),
+        PIN_I2S_MCLK);
   audio->setVolumeSteps(100);
   audio->setConnectionTimeout(5000, 8000);
   {

@@ -108,6 +108,23 @@ int doutPin() { return kind == Chip::AC101 ? PIN_I2S_DOUT_AC101 : PIN_I2S_DOUT; 
 
 static bool muted = false;
 
+void setSampleRate(uint32_t hz) {
+  static uint32_t current = 0;
+  if (kind != Chip::AC101 || !found || hz == 0 || hz == current) return;
+  static const struct { uint32_t hz; AC101::I2sSampleRate_t v; } rates[] = {
+      {8000, AC101::SAMPLE_RATE_8000},   {11025, AC101::SAMPLE_RATE_11052}, {12000, AC101::SAMPLE_RATE_12000},
+      {16000, AC101::SAMPLE_RATE_16000}, {22050, AC101::SAMPLE_RATE_22050}, {24000, AC101::SAMPLE_RATE_24000},
+      {32000, AC101::SAMPLE_RATE_32000}, {44100, AC101::SAMPLE_RATE_44100}, {48000, AC101::SAMPLE_RATE_48000},
+      {96000, AC101::SAMPLE_RATE_96000}};
+  for (auto &r : rates)
+    if (r.hz == hz) {
+      ac.SetI2sSampleRate(r.v);
+      current = hz;
+      log_i("AC101 : %u Hz", (unsigned)hz);
+      return;
+    }
+}
+
 static void applyAc101() {
   // Haut-parleurs 0-31 (la lib attend 0-63) ; casque laissé au maximum, le volume se règle dans le décodeur.
   ac.SetVolumeSpeaker(muted ? 0 : (uint8_t)(63 * min<uint8_t>(level, 100) / 100));

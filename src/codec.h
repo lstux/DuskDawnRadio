@@ -13,5 +13,6 @@ const char *name();
 int lrckPin();  // broches I2S, qui diffèrent entre les deux séries
 int doutPin();
 void mute(bool m);
-void setOutputLevel(uint8_t pct);  // gain des sorties OUT1/OUT2 (0-100), 100 = 0 dB
+void setOutputLevel(uint8_t pct);
+void setSampleRate(uint32_t hz);  // AC101 : fréquence du flux décodé (filtres du DAC)  // gain des sorties OUT1/OUT2 (0-100), 100 = 0 dB
 }  // namespace Codec
