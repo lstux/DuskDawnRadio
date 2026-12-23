@@ -5,6 +5,7 @@
 
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp_heap_caps.h>
 
 #include "alarm.h"
 #include "clock.h"
@@ -78,5 +79,15 @@ void loop() {
   Alarm::loop();
   Keys::loop();
   Web::loop();
+  // RAM interne basse (« failed to create mutex », échecs TLS...) : on le note dans le journal.
+  static uint32_t lastHeapCheck = 0;
+  if (millis() - lastHeapCheck > 10000) {
+    lastHeapCheck = millis();
+    size_t freeInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    if (freeInt < 30000)
+      log_w("RAM interne basse : %u octets libres, plus gros bloc %u, minimum %u", (unsigned)freeInt,
+            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+            (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+  }
   delay(2);
 }

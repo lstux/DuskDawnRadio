@@ -152,6 +152,8 @@ static void handle(Cmd &c) {
 }
 
 // Surveillance : fin d'épisode, radio coupée à reconnecter.
+static uint32_t runningSince = 0;
+
 static void supervise() {
   bool running = audio->isRunning();
   Status s;
@@ -182,12 +184,24 @@ static void supervise() {
   }
   if (s.source == Source::File) return;  // pas de reconnexion pour un fichier
 
+  uint32_t now = millis();
   if (running) {
     notRunningSince = 0;
+    // Le compteur d'essais ne repart à zéro qu'après 30 s de lecture continue : un flux qui
+    // se connecte puis tombe aussitôt (épisode illisible) n'est pas relancé sans fin.
+    if (!runningSince) runningSince = now;
+    if (retryCount && now - runningSince > 30000) retryCount = 0;
+    return;
+  }
+  runningSince = 0;
+  if (s.source == Source::Podcast && retryCount >= 4) {
+    log_e("Épisode illisible après %u essais, abandon", retryCount);
+    std::lock_guard<std::mutex> l(stMutex);
+    st.active = false;
+    st.error = "Épisode illisible";
     retryCount = 0;
     return;
   }
-  uint32_t now = millis();
   if (!notRunningSince) notRunningSince = now;
   if (!retryAt && now - notRunningSince > 3000) {
     // Coupure du flux : 5 s, 10 s, 20 s... jusqu'à 2 min entre deux essais.
