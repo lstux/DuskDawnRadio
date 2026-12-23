@@ -1,4 +1,4 @@
-# Correctif d'ESP32-audioI2S 4.0.1 appliqué avant la compilation (idempotent).
+# Correctif d'ESP32-audioI2S 4.0.1 (version figée dans platformio.ini) appliqué avant la compilation (idempotent).
 #
 # Certains serveurs (épisodes .m4a de Radio France) annoncent « Accept-Ranges: bytes » mais
 # ignorent ensuite l'en-tête Range et renvoient le fichier entier (200 au lieu de 206).
@@ -13,12 +13,12 @@ MARK = "DuskDawnRadio patch"
 PATCHES = [
     ('#include "Audio.h"\n',
      '#include "Audio.h"\nstatic bool s_ddrContentRange = false; // DuskDawnRadio patch : réponse 206 reçue\n'),
-    ('        info(*this, Audio::evt_info, "{}: {}", name, value);\n        m_f_acceptRanges = true;\n',
-     '        info(*this, Audio::evt_info, "{}: {}", name, value);\n        s_ddrContentRange = true;\n        m_f_acceptRanges = true;\n'),
+    ('        info(*this, evt_info, "{}: {}", name, value);\n        m_f_acceptRanges = true;\n',
+     '        info(*this, evt_info, "{}: {}", name, value);\n        s_ddrContentRange = true;\n        m_f_acceptRanges = true;\n'),
     ('            r = httpRange(position, len);\n',
      '            s_ddrContentRange = false;\n            r = httpRange(position, len);\n'),
     ('''            m_audioFilePosition = position;
-            m_rangeEndPos = position + m_audioFileSize; // content-length of this range
+            return position;
 ''', '''            if (!s_ddrContentRange && position > 0) {
                 // DuskDawnRadio : Range ignoré par le serveur (fichier entier), on saute les octets.
                 AUDIO_LOG_WARN("server ignored range request, skipping {} bytes", position);
@@ -40,10 +40,9 @@ PATCHES = [
                     AUDIO_LOG_ERROR("skipping failed, {} bytes left", left);
                     return 0;
                 }
-                if (m_audioFileSize >= position) m_audioFileSize -= position;
             }
             m_audioFilePosition = position;
-            m_rangeEndPos = position + m_audioFileSize; // content-length of this range
+            return position;
 '''),
 ]
 
