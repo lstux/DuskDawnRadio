@@ -45,6 +45,31 @@ static void post(Cmd *c) {
 }
 
 // --- Événements de la bibliothèque (appelés depuis la tâche audio) ---
+
+// Messages d'information de la librairie : les répétitions (« syncword found at pos 0 » par
+// centaines au démarrage d'un épisode) sont regroupées, et le débit limité à 20 lignes/s.
+static void infoLog(const char *msg) {
+  static char last[96] = "";
+  static uint32_t repeats = 0, windowStart = 0, inWindow = 0, dropped = 0;
+  if (strncmp(msg, last, sizeof(last) - 1) == 0) {
+    repeats++;
+    return;
+  }
+  if (repeats) log_i("audio: (message précédent répété %u fois)", (unsigned)repeats);
+  repeats = 0;
+  strlcpy(last, msg, sizeof(last));
+  uint32_t now = millis();
+  if (now - windowStart > 1000) {
+    if (dropped) log_w("audio: %u messages ignorés (trop rapides)", (unsigned)dropped);
+    windowStart = now;
+    inWindow = dropped = 0;
+  }
+  if (++inWindow > 20) {
+    dropped++;
+    return;
+  }
+  log_i("audio: %s", msg);
+}
 static void onAudioInfo(Audio::msg_t m) {
   switch (m.e) {
     case Audio::evt_streamtitle: {
@@ -69,7 +94,7 @@ static void onAudioInfo(Audio::msg_t m) {
       log_d("audio: %s", m.msg ? m.msg : "");
       break;
     case Audio::evt_info:
-      log_i("audio: %s", m.msg ? m.msg : "");
+      infoLog(m.msg ? m.msg : "");
       break;
     default:
       break;

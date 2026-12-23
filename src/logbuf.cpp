@@ -22,15 +22,39 @@ static inline void IRAM_ATTR push(char c) {
   portEXIT_CRITICAL_SAFE(&mux);
 }
 
-// Remplace la sortie de ets_printf (log_x d'Arduino) : UART0 + tampon.
+// Sortie série asynchrone : une tâche de faible priorité vide le tampon vers l'UART.
+// Avant, chaque caractère attendait la place dans la FIFO de l'UART (≈ 9 ms par ligne à 115200 bauds) :
+// une rafale de messages (décodeur audio...) bloquait la tâche appelante et affamait le reste.
+static volatile bool drainOn = false;
+static uint32_t uartPos = 0;  // prochain octet du tampon à envoyer sur l'UART
+
+static void drainTask(void *) {
+  for (;;) {
+    uint32_t end = total;
+    if (end - uartPos > SIZE) uartPos = end - SIZE;  // trop de retard : on perd le plus ancien
+    bool sent = false;
+    while (uartPos != end && uart_ll_get_txfifo_len(&UART0) > 0) {
+      char c = ring[uartPos & (SIZE - 1)];
+      uart_ll_write_txfifo(&UART0, (const uint8_t *)&c, 1);
+      uartPos++;
+      sent = true;
+    }
+    vTaskDelay(sent && uartPos != end ? 1 : 5);
+  }
+}
+
+// Remplace la sortie de ets_printf (log_x d'Arduino) : tampon, et UART directement tant que la
+// tâche de sortie ne tourne pas (démarrage).
 static void IRAM_ATTR putcHook(char c) {
+  push(c);
+  if (drainOn) return;
   while (uart_ll_get_txfifo_len(&UART0) == 0) {
   }
   uart_ll_write_txfifo(&UART0, (const uint8_t *)&c, 1);
-  push(c);
+  uartPos = total;
 }
 
-// Sortie des journaux ESP-IDF (WiFi, lwIP...) : sortie d'origine + tampon.
+// Sortie des journaux ESP-IDF (WiFi, lwIP...) : tampon (+ sortie d'origine avant la tâche).
 static int vprintfHook(const char *fmt, va_list args) {
   char buf[256];
   va_list copy;
@@ -38,12 +62,17 @@ static int vprintfHook(const char *fmt, va_list args) {
   int n = vsnprintf(buf, sizeof(buf), fmt, copy);
   va_end(copy);
   for (int i = 0; i < n && i < (int)sizeof(buf) - 1; i++) push(buf[i]);
-  return idfVprintf ? idfVprintf(fmt, args) : n;
+  if (drainOn) return n;
+  int r = idfVprintf ? idfVprintf(fmt, args) : n;
+  uartPos = total;
+  return r;
 }
 
 void begin() {
   ets_install_putc1(putcHook);
   idfVprintf = esp_log_set_vprintf(vprintfHook);
+  uartPos = total;
+  if (xTaskCreatePinnedToCore(drainTask, "logout", 2048, nullptr, 1, nullptr, 0) == pdPASS) drainOn = true;
 }
 
 uint32_t position() { return total; }
