@@ -60,6 +60,7 @@ struct AppConfig {
   // Profils (tous les réveils de tous les profils sont actifs ; le profil actif sert aux touches)
   std::vector<Profile> profiles;
   uint8_t activeProfile = 0;
+  uint8_t collection = 0;  // version de la collection par défaut déjà proposée (voir defaults.cpp)
 
   // Réveil et crépuscule
   uint8_t snoozeMin = 9;

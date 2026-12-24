@@ -17,6 +17,7 @@ webradios, podcasts, enceinte Bluetooth, réveil avec aurore et crépuscule sur 
 | 4b | Profils et collection familiale | **fait (v0.4.0)** |
 | 4c | Journal de debug et mise à jour depuis l'interface web | **fait (v0.5.0)** |
 | 4d | Icônes des radios et pochettes des podcasts | **fait (v0.6.0)** |
+| 4e | Interface web repensée (téléphone d'abord, lecteur réduit, tuiles) | **fait (v0.7.0)** |
 | 5 | Écran OLED | à faire |
 
 ## Matériel et câblage
@@ -118,9 +119,12 @@ Collection par défaut (`src/defaults.cpp`) :
 
 | Profil | Radios | Podcasts |
 |---|---|---|
-| profil-1 | FIP Électro, FIP Reggae, FIP Groove, Ganorium (trance), Radio Nova, franceinfo, France Culture, ici Isère | La Science CQFD, La Terre au carré, Sciences chrono, Le Cours de l'histoire, Very Good Trip |
+| profil-1 | FIP Électro, FIP Reggae, FIP Groove, Ganorium (trance), Radio Nova, franceinfo, France Culture, ici Isère | La Science CQFD, La Terre au carré, Sciences chrono, Le Cours de l'histoire, Very Good Trip, Cybernation |
 | profil-2 | Radio Nova, ici Chanson française, Chante France, FIP, FIP Pop, France Inter, ici Isère | Grand bien vous fasse !, Le Cours de l'histoire, Very Good Trip |
 | profil-3 | FIP, France Inter | Bestioles, Les aventures du professeur Caillou, Les Odyssées, Les P'tits Bateaux, Salut l'info ! |
+
+Les ajouts faits plus tard à la collection (par exemple Cybernation en v0.7.0) sont proposés aussi aux cartes déjà
+configurées au démarrage suivant, sans toucher au reste (`applyCollectionUpdates` dans `src/defaults.cpp`).
 
 Chaque profil a un réveil d'exemple, désactivé, prêt à régler.
 

@@ -8,6 +8,8 @@ std::recursive_mutex configMutex;
 static const char *CONFIG_PATH = "/config.json";
 
 void defaultProfiles(std::vector<Profile> &out);  // defaults.cpp
+extern const uint8_t COLLECTION_VERSION;
+bool applyCollectionUpdates(std::vector<Profile> &profiles, uint8_t from);
 
 namespace Config {
 
@@ -25,6 +27,7 @@ int activeIndex() {
 void loadDefaults() {
   config = AppConfig();
   defaultProfiles(config.profiles);
+  config.collection = COLLECTION_VERSION;
 }
 
 // --- Sérialisation d'un profil ---
@@ -117,6 +120,7 @@ void toJson(JsonDocument &doc, bool withSecrets) {
   doc["rampSec"] = config.rampSec;
   doc["alarmTimeoutMin"] = config.alarmTimeoutMin;
   doc["activeProfile"] = activeIndex();
+  doc["collection"] = config.collection;
   JsonArray pr = doc["profiles"].to<JsonArray>();
   for (const auto &p : config.profiles) profileToJson(p, pr.add<JsonObject>());
 }
@@ -184,6 +188,7 @@ bool fromJson(JsonVariantConst obj) {
       else if (config.activeProfile > i) config.activeProfile--;
     }
   }
+  if (obj["collection"].is<int>()) config.collection = obj["collection"].as<int>();
   if (obj["activeProfile"].is<int>()) {
     int i = obj["activeProfile"].as<int>();
     if (i >= 0 && i < (int)config.profiles.size()) config.activeProfile = i;
@@ -243,7 +248,13 @@ void begin() {
     log_i("Configuration convertie au format avec profils");
     return;
   }
+  config.collection = 1;  // fichiers écrits avant le suivi des versions de la collection
   fromJson(doc.as<JsonVariantConst>());
+  if (config.collection < COLLECTION_VERSION) {
+    applyCollectionUpdates(config.profiles, config.collection);
+    config.collection = COLLECTION_VERSION;
+    save();
+  }
 }
 
 }  // namespace Config
